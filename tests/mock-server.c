@@ -30,6 +30,11 @@ int main(void) {
   mapping->tab_input_registers[3] = 0;         // pv1_watts (double size register)
   mapping->tab_input_registers[4] = 100 * 10;  // pv1_watts (double size register)
   mapping->tab_input_registers[17] = 50 * 100; // battery_volts
+  mapping->tab_input_registers[22] = 2301;     // output_volts (x10)
+  mapping->tab_input_registers[23] = 4998;     // output_hz (x100)
+  mapping->tab_input_registers[36] = 0xFFFF;   // grid_input_watts (double size register, -1234 i.e. -123.4W)
+  mapping->tab_input_registers[37] = 0xFB2E;   // grid_input_watts (double size register)
+  mapping->tab_input_registers[51] = 10;       // energy_pv_total_kwh (double size register), zero is discarded
   // NOLINTEND(readability-magic-numbers)
 
   if (mapping == NULL) {
@@ -52,8 +57,8 @@ int main(void) {
       break;
     }
 
-    // simulate random delay
-    const size_t delay = rand() % MODBUS_RESPONSE_TIMEOUT; // NOLINT
+    // simulate random delay, well below the timeout so that reads do not fail randomly
+    const size_t delay = rand() % (MODBUS_RESPONSE_TIMEOUT / 4); // NOLINT
     usleep(delay);
 
     // simulate timeout after a while to ensure the program is exiting
@@ -65,6 +70,14 @@ int main(void) {
     if (modbus_reply(ctx, req, len, mapping) == -1) {
       perror("modbus_reply");
       break;
+    }
+
+    const int function = req[modbus_get_header_length(ctx)];
+    if (function != MODBUS_FC_READ_HOLDING_REGISTERS && function != MODBUS_FC_READ_INPUT_REGISTERS) {
+      const uint16_t *clock = &mapping->tab_registers[REGISTER_CLOCK_ADDRESS];
+      printf("Mock server got a write, clock is now %04d-%02d-%02d %02d:%02d:%02d\n", clock[0], clock[1], clock[2], clock[3], clock[4],
+             clock[5]); // NOLINT(readability-magic-numbers)
+      fflush(stdout);
     }
 
     if (index > 100) { // NOLINT(readability-magic-numbers)

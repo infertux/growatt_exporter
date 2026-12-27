@@ -39,5 +39,7 @@ jobs:
           packages: clang libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev mosquitto-clients
       - name: make lint
         run: env CC=clang make lint
+      - name: make test-metrics
+        run: env CC=clang make test-metrics
       - name: make test
         run: env CC=clang make test
