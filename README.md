@@ -55,10 +55,6 @@ mqtt = {
 }
 ```
 
-The exporter only reads from the inverter by default.
-Add `sync_clock = true` to also correct the inverter clock at startup and once a day.
-It uses the local time zone of the machine running the exporter, so make sure that is right (check with `timedatectl`).
-
 4. Create systemd service file `/etc/systemd/system/growatt-exporter.service`:
 
 ```systemd
@@ -81,6 +77,12 @@ WantedBy=multi-user.target
 5. Enable and start systemd service:
 
 `systemctl enable --now growatt-exporter`
+
+### Inverter clock
+
+The exporter only reads from the inverter by default.
+Add `sync_clock = true` to also correct the inverter clock at startup and once a day.
+It uses the local time zone of the machine running the exporter, so make sure that is right (check with `timedatectl`).
 
 ## Kudos
 
