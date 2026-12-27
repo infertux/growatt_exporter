@@ -16,7 +16,7 @@ enum {
 };
 
 typedef struct __attribute__((aligned(64))) {
-  const char *device_or_uri;
+  modbus_config modbus_config;
   prometheus_config prometheus_config;
   mqtt_config mqtt_config;
 } config;
@@ -59,10 +59,14 @@ int parse_config(config *config, config_t *parser, char const *filename) {
     return EXIT_FAILURE;
   }
 
-  if (CONFIG_TRUE != config_lookup_string(parser, "device_or_uri", &config->device_or_uri)) {
+  if (CONFIG_TRUE != config_lookup_string(parser, "device_or_uri", &config->modbus_config.device_or_uri)) {
     LOG(LOG_ERROR, "No 'device_or_uri' setting in configuration file");
     return EXIT_FAILURE;
   }
+
+  int sync_clock = CONFIG_FALSE; // never write to the inverter unless asked to
+  config_lookup_bool(parser, "sync_clock", &sync_clock);
+  config->modbus_config.sync_clock = sync_clock == CONFIG_TRUE;
 
   if (CONFIG_TRUE != config_lookup_int(parser, "prometheus.port", &config->prometheus_config.port)) {
     config->prometheus_config.port = 0;
@@ -132,7 +136,7 @@ int main(int argc, char *argv[argc + 1]) {
     return EXIT_FAILURE;
   }
 
-  int status = thrd_create(&modbus_thread, (thrd_start_t)start_modbus_thread, (void *)config.device_or_uri);
+  int status = thrd_create(&modbus_thread, (thrd_start_t)start_modbus_thread, &config.modbus_config);
   if (status != thrd_success) {
     PERROR("thrd_create() failed");
     config_destroy(&parser_config);

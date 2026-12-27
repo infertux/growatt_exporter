@@ -59,6 +59,8 @@ const REGISTER input_registers[] = {
     // {19, "bus voltage", "bus_volts"}, // irrelevant
     {20, "grid voltage", "grid_volts", "voltage", "V", "measurement", REGISTER_SINGLE, 0.1},
     {21, "grid frequency", "grid_hz", "frequency", "Hz", "measurement", REGISTER_SINGLE, 0.01},
+    {22, "output voltage", "output_volts", "voltage", "V", "measurement", REGISTER_SINGLE, 0.1},
+    {23, "output frequency", "output_hz", "frequency", "Hz", "measurement", REGISTER_SINGLE, 0.01},
     // {24, "output DC voltage", "output_dc_volts", "voltage", "V", "measurement", REGISTER_SINGLE, 0.1}, // XXX: always zero
     {25, "inverter temperature", "temperature_inverter_celsius", "temperature", "°C", "measurement", REGISTER_SINGLE, 0.1},
     {26, "DC-DC temperature", "temperature_dcdc_celsius", "temperature", "°C", "measurement", REGISTER_SINGLE, 0.1},
@@ -68,6 +70,7 @@ const REGISTER input_registers[] = {
     // {33, "buck2 temperature", "temperature_buck2_celsius", REGISTER_SINGLE, 0.1}, // irrelevant
     {34, "output current", "output_amps", "current", "A", "measurement", REGISTER_SINGLE, 0.1},
     {35, "inverter current", "inverter_amps", "current", "A", "measurement", REGISTER_SINGLE, 0.1},
+    {36, "grid input power", "grid_input_watts", "power", "W", "measurement", REGISTER_DOUBLE, 0.1}, // signed: negative when exporting
     {40, "fault bit", "fault_bit", "", "", "measurement", REGISTER_SINGLE, 1},
     {41, "warning bit", "warning_bit", "", "", "measurement", REGISTER_SINGLE, 1},
     // {42, "fault value", "fault_value", REGISTER_SINGLE, 1}, // XXX: always zero
