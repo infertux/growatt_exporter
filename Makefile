@@ -12,7 +12,7 @@ doc: $(SRCS)
 	doxygen .doxygen
 
 growatt_exporter: $(SRCS)
-	$(CC) -v $(CFLAGS) $(LIBS) -Wall -Werror -O3 -o growatt_exporter src/*.c
+	$(CC) -v $(CFLAGS) -Wall -Werror -O3 -o growatt_exporter src/*.c $(LIBS)
 
 lint:
 	clang-format --verbose --Werror -i --style=file $(SRCS) $(TESTS)
@@ -20,13 +20,13 @@ lint:
 .PHONY: lint
 
 test-metrics: growatt_exporter $(TESTS)
-	$(CC) $(shell pkg-config --libs --cflags libbsd libmodbus) -Wall -Werror -o tests/mock-server $(TESTS)
+	$(CC) $(shell pkg-config --cflags libbsd libmodbus) -Wall -Werror -o tests/mock-server $(TESTS) $(shell pkg-config --libs libbsd libmodbus)
 	bash tests/metrics.sh read-only
 	bash tests/metrics.sh sync-clock
 .PHONY: test-metrics
 
 test: growatt_exporter $(TESTS)
-	$(CC) -v $(shell pkg-config --libs --cflags libbsd libmodbus) -Wall -Werror -o tests/mock-server $(TESTS)
+	$(CC) -v $(shell pkg-config --cflags libbsd libmodbus) -Wall -Werror -o tests/mock-server $(TESTS) $(shell pkg-config --libs libbsd libmodbus)
 	./growatt_exporter tests/config-mqtt-missing-username.conf >/tmp/growatt-mqtt-config-error.log 2>&1; test $$? -eq 1
 	grep -q "Missing required 'mqtt.username' setting in configuration file" /tmp/growatt-mqtt-config-error.log
 	timeout 30 mosquitto_sub -h test.mosquitto.org -p 1884 -u rw -P readwrite -t homeassistant/sensor/growatt/state -d &

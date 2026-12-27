@@ -15,26 +15,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        #cc: [clang, gcc] # gcc build is broken for now
-        cc: [clang]
+        cc: [clang, gcc]
     steps:
-      - uses: actions/checkout@v4
-      - uses: awalsh128/cache-apt-pkgs-action@latest
+      - uses: actions/checkout@v7
+      - uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: ${{ matrix.cc }} libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev
       - name: make with ${{ matrix.cc }}
         run: env CC=${{ matrix.cc }} make
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           path: growatt_exporter
-          name: growatt_exporter
+          name: growatt_exporter-${{ matrix.cc }}
 
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: awalsh128/cache-apt-pkgs-action@latest
+      - uses: actions/checkout@v7
+      - uses: awalsh128/cache-apt-pkgs-action@v1
         with:
           packages: clang libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev mosquitto-clients
       - name: make lint
