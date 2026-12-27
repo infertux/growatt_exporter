@@ -41,14 +41,14 @@ if [ "$mode" = sync-clock ]; then
   offset=$(($(date -d "$written" +%s) - $(date +%s)))
   [ "${offset#-}" -le 5 ] || fail "clock is off by ${offset}s"
 else
-  # 35 successful reads means that settings were not read during this refresh (40 otherwise)
+  # 40 successful reads means that settings were not read during this refresh (45 otherwise)
   for _ in $(seq 60); do
     curl -s --max-time 20 http://localhost:1234/metrics >"$tmp/metrics" || true
-    ! grep -q '^growatt_read_metric_succeeded_total 35\.' "$tmp/metrics" || break
+    ! grep -q '^growatt_read_metric_succeeded_total 40\.' "$tmp/metrics" || break
     sleep 0.5
   done
 
-  expect 'growatt_read_metric_succeeded_total 35.000000'
+  expect 'growatt_read_metric_succeeded_total 40.000000'
   expect 'growatt_read_metric_failed_total 0.000000'
   expect 'growatt_settings_max_charging_amps 80.000000'
   expect 'growatt_settings_bulk_charging_volts 58.000000'
