@@ -86,6 +86,10 @@ The exporter only reads from the inverter by default.
 Add `sync_clock = true` to also correct the inverter clock at startup and once a day.
 It uses the local time zone of the machine running the exporter, so make sure that is right (check with `timedatectl`).
 
+## Solar page
+
+[solar-view](solar-view/README.md) is a web page that shows the readings.
+
 ## Kudos
 
 The "Growatt OffGrid SPF5000 Modbus RS485 RTU Protocol" PDF document has been a very valuable resource. A copy of it is included in this Git repository. Thank you to the original author for their work.

@@ -1,0 +1,11 @@
+# Wraps the page in a ConfigMap for Flux. Everything else about running it is in
+# cluster/monitoring/solar-view.yaml of eduuh/homelab.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: solar-page
+    files:
+      - index.html
+# homelab mounts it by this name, and nginx picks up a new page without a restart.
+generatorOptions:
+  disableNameSuffixHash: true
