@@ -88,7 +88,7 @@ It uses the local time zone of the machine running the exporter, so make sure th
 
 ## Solar page
 
-[solar-view](solar-view/README.md) is a web page that shows the readings.
+[web](web/README.md) is a web page that shows the readings, for this and other makes of inverter.
 
 ## Kudos
 

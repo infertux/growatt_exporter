@@ -1,0 +1,114 @@
+import { describe as group, expect, it } from "vitest";
+import { makeSite } from "../src/core/config";
+import { fill, holes } from "../src/core/format";
+import { describe, levelsOf, toState } from "../src/core/state";
+import { DAY, makeClock, nights } from "../src/core/time";
+import type { Readings, SiteConfig } from "../src/core/types";
+import { drivers } from "../src/drivers";
+import { growattSpf } from "../src/drivers/growatt-spf";
+import { daily, queries } from "../src/sources/victoria-metrics";
+import demoConfig from "../public/config.json";
+
+group("time", () => {
+  const nairobi = makeClock("Africa/Nairobi"), berlin = makeClock("Europe/Berlin");
+  it("finds midnights in a zone", () => {
+    expect(nairobi.parse("2026-07-09")).toBe(Date.UTC(2026, 6, 8, 21) / 1000);
+    expect(nairobi.midnight(nairobi.parse("2026-07-09") + 5000)).toBe(nairobi.parse("2026-07-09"));
+    expect(nairobi.monthStart(nairobi.parse("2026-07-09"))).toBe(nairobi.parse("2026-07-01"));
+  });
+  it("knows that a day can have 23 or 25 hours", () => {
+    const spring = berlin.parse("2026-03-29"), autumn = berlin.parse("2026-10-25");
+    expect(berlin.addDays(spring, 1) - spring).toBe(23 * 3600);
+    expect(berlin.addDays(autumn, 1) - autumn).toBe(25 * 3600);
+    expect(daily([0, 1, 2].map(n => berlin.addDays(spring, n)))).toHaveLength(2);
+  });
+  it("shades the night between one day and the next", () => {
+    const t = nairobi.parse("2026-12-29"), [night] = nights(nairobi, [-1.29, 36.82], t + DAY / 2, t + 1.5 * DAY);
+    expect(nairobi.format(night![0], { hour: "2-digit", minute: "2-digit" })).toMatch(/^18:[34]/);
+  });
+});
+
+group("state", () => {
+  const at = (r: Readings, steady: number | null = null) => describe(toState({ capacity: 5, offAt: 15, toGridAt: 20, backAt: 30, gridVolts: 230, outputVolts: 230, ...r }, steady, 50), growattSpf, 200);
+  it("says what the house runs on and when that changes", () => {
+    const d = at({ loadPower: 500, batteryPower: -500, charge: 50 });
+    expect(d.headline).toBe("Running on battery");
+    expect(d.next).toEqual({ hours: 3, to: 20, what: "Moves to grid" });
+  });
+  it("counts down to switching off when the grid is out", () => {
+    const d = at({ loadPower: 500, batteryPower: -500, charge: 50, gridVolts: 0 });
+    expect(d.next).toMatchObject({ to: 15, what: "Power goes off" });
+    expect(d.why).toBe("The grid is out.");
+  });
+  it("prefers the steady rate, unless the battery has just turned round", () => {
+    expect(at({ loadPower: 1, batteryPower: -2000, charge: 50 }, -500).next!.hours).toBe(3);
+    expect(at({ loadPower: 1, batteryPower: -500, charge: 50 }, 900).next!.hours).toBe(3);
+  });
+  it("lists three supplies with one and", () => expect(at({ loadPower: 900, solarPower: 300, batteryPower: -300, gridPower: 300, charge: 50 }).headline).toBe("Running on solar, battery and grid"));
+  it("does not call a house idle because its supply is not reported", () => {
+    expect(describe(toState({ loadPower: 500 }, null, 50), { ...growattSpf, notes: undefined }, 200)).toMatchObject({ headline: "The house has power", idle: false });
+    expect(describe(toState({ loadPower: 0 }, null, 50), { ...growattSpf, notes: undefined }, 200).idle).toBe(true);
+  });
+  it("does without a battery or its levels", () => {
+    const s = toState({ loadPower: 300, gridPower: 300 }, null, 50);
+    expect(describe(s, { ...growattSpf, notes: undefined }, 200)).toMatchObject({ headline: "Running on grid", why: "", next: null });
+    expect(levelsOf(growattSpf, {})).toEqual([]);
+  });
+});
+
+group("facts", () => {
+  it("fills in readings, and a dash for what is missing", () => expect(fill("{a|W|0} ({b|%|0}), {c|V|1}", { a: 12.4, b: 3 })).toBe("12 W (3%), –"));
+});
+
+group.each(drivers.map(d => [d.id, d] as const))("driver %s", (_, driver) => {
+  it("only shows readings it has", () => {
+    for (const id of [...driver.readings, ...driver.settings].flatMap(f => holes(f[1]))) expect(driver.metrics, id).toHaveProperty(id);
+    for (const [label, text] of [...driver.readings, ...driver.settings]) expect(holes(text), `${label}: ${text}`).not.toHaveLength(0);
+  });
+  it("has its own id", () => expect(drivers.filter(d => d.id === driver.id)).toHaveLength(1));
+});
+
+group("queries", () => {
+  const make = (metrics: object, more: object = {}) => queries({ ...more, driver: { ...growattSpf, metrics: { loadPower: "load", ...metrics }, energy: { used: { metric: "used_wh", scale: .001 } } }, batteries: null, outVolts: 50, fullAt: 97 });
+  it("scales, and turns a sign round", () => {
+    expect(make({ batteryPower: { metric: 'watts{unit="2"}', scale: -1 } }).average("batteryPower", 900)).toBe('avg(avg_over_time(watts{unit="2"}[900s])) * -1');
+    expect(make({}).energy!(900)).toBe('union(label_set(sum(sum_over_time((delta(used_wh[5m]) >= 0 < 3000)[900s:5m])) * 0.001, "r", "used"))');
+  });
+  it("picks one system out of a store of several", () => {
+    const q = make({ gridVolts: 'volts{phase="1"}' }, { options: { type: "victoria-metrics", match: { site: "workshop" } } });
+    expect(q.average("loadPower", 900)).toBe('avg(avg_over_time(load{site="workshop"}[900s]))');
+    expect(q.outHours).toContain('volts{phase="1",site="workshop"}');
+    expect(q.moving).toContain('inverter_1",site="workshop"}');
+    expect(q.energy!(900)).toContain('used_wh{site="workshop"}[5m]');
+    expect(q.latest).not.toMatch(/load\)/);
+  });
+  it("adds up the power of inverters in parallel, and only that", () => {
+    const q = make({ gridVolts: "volts" }, { parallel: true });
+    expect(q.average("loadPower", 900)).toBe("sum(avg(avg_over_time(load[900s])) by (topic))");
+    expect(q.average("gridVolts", 900)).toBe("avg(avg_over_time(volts[900s]))");
+    expect(q.peak("loadPower", 900)).toBe("max_over_time(sum(avg(max_over_time(load[1m])) by (topic))[900s:1m])");
+  });
+  it("asks nothing about what the inverter does not report", () => expect(make({})).toMatchObject({ outHours: undefined, gotFull: undefined, packs: null }));
+});
+
+group("config", () => {
+  const good = demoConfig as unknown as SiteConfig;
+  it("takes the demo's", () => expect(makeSite(good).systems.map(s => s.config.id)).toEqual(["house", "workshop"]));
+  it("says what is wrong", () => {
+    expect(() => makeSite({ ...good, systems: [{ ...good.systems[0]!, driver: "nope" }] })).toThrow('there is no driver "nope". There is: growatt-spf, srne.');
+    expect(() => makeSite({ ...good, systems: [good.systems[0]!, good.systems[0]!] })).toThrow("needs its own id");
+    const two = (a: object, b: object) => makeSite({ ...good, systems: [a, b].map((source, i) => ({ id: `s${i}`, name: "", driver: i ? "srne" : "growatt-spf", source: { type: "victoria-metrics", ...source } })) });
+    expect(() => two({}, {})).toThrow('reads the same series as "s0"');
+    expect(two({ match: { site: "" } }, { match: { site: "b" } }).systems).toHaveLength(2);
+  });
+});
+
+group("demo", () => {
+  it("adds up", async () => {
+    const site = makeSite(demoConfig as unknown as SiteConfig), { source } = site.systems[0]!, end = site.clock.midnight(Date.now() / 1000);
+    const day = await source.energy(DAY, end), days = await source.days([end]), { readings } = await source.latest();
+    expect(days.energy.used.get(end)).toBeCloseTo(day.used!);
+    expect(day.used! + day.into!).toBeCloseTo(day.solar! + day.grid! + day.out!, 1);
+    expect(readings.charge).toBeGreaterThan(10);
+  });
+});
