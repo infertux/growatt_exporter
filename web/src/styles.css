@@ -126,7 +126,7 @@ dt { color: var(--ink-2); font-size: 13px; }
 .month i { position: relative; border-radius: 3px; background: color-mix(in srgb, var(--grid) 45%, var(--track)); overflow: hidden; }
 .month i b { position: absolute; inset: auto 0 0; background: var(--bad); }
 .month i.none { background: var(--track); }
-.part { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin: 6px 0 3px; } .part b { display: block; height: 100%; background: var(--c); border-radius: 4px; }
+.part { display: block; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin: 6px 0 3px; } .part b { display: block; height: 100%; background: var(--c); border-radius: 4px; }
 td .part { display: inline-block; vertical-align: middle; width: 54px; margin: 0 8px 0 0; } td .part b { margin-left: 0; }
 .cells .part { height: 4px; margin: 4px 0 2px; background: var(--line); }
 
@@ -134,7 +134,7 @@ td .part { display: inline-block; vertical-align: middle; width: 54px; margin: 0
 .facts { margin-top: 6px; }
 .facts > div:first-child { border: 0; }
 .cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
-.cells span { background: var(--track); border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; }
+.cells > span { background: var(--track); border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; }
 .cells small { display: block; color: var(--ink-2); font-size: 12px; }
 .pack .bar { margin-bottom: 8px; }
 .facts dt { font-size: 15px; } .facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
