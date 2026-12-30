@@ -131,7 +131,7 @@ In a namespace for it, such as `solar`:
 
 Then point your ingress at the Service `solar-view`, port 80. It has no login.
 
-To follow every change here by itself, let Flux pull both: [eduuh/homelab](https://github.com/eduuh/homelab/blob/main/cluster/apps/solar.yaml) does.
+To follow every change here by itself, let Flux pull both: [eduuh/homelab](https://github.com/eduuh/homelab/blob/main/cluster/monitoring/solar-view.yaml) does.
 
 ## More inverters
 
