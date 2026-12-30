@@ -1,0 +1,73 @@
+# Needs from the cluster it runs in, in the same namespace: the ConfigMap solar-page (the
+# branch web-dist makes it), the ConfigMap solar-config with config.json, and a Service
+# named history. It fits the Pod Security level "restricted".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: solar-view
+  labels:
+    app: solar-view
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: solar-view
+  template:
+    metadata:
+      labels:
+        app: solar-view
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+          ports:
+            - { containerPort: 8080, name: http }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 5m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # Whole folders, not a subPath: a subPath never sees a new page or config.
+            - { name: page, mountPath: /usr/share/nginx/html, readOnly: true }
+            - { name: config, mountPath: /etc/solar, readOnly: true }
+            - { name: nginx, mountPath: /etc/nginx/conf.d, readOnly: true }
+            - { name: cache, mountPath: /var/cache/nginx }
+            - { name: run, mountPath: /run }
+      volumes:
+        - name: page
+          configMap: { name: solar-page }
+        - name: config
+          configMap: { name: solar-config }
+        - name: nginx
+          configMap: { name: solar-nginx }
+        - { name: cache, emptyDir: {} }
+        - { name: run, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: solar-view
+  labels:
+    app: solar-view
+spec:
+  selector:
+    app: solar-view
+  ports:
+    - { name: http, port: 80, targetPort: http }

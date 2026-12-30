@@ -12,8 +12,9 @@ batteries ─USB── battery_reader.py ──┴─ VictoriaMetrics ── ngi
 | [Docker](#docker) | The machine has Docker already |
 | [Linux](#linux) | Debian, Ubuntu or Raspberry Pi OS, without Docker |
 | [Proxmox container](#proxmox-container) | You have a Proxmox server |
+| [Kubernetes](#kubernetes) | You have a cluster, and a history that the readings go to already |
 
-CI follows the Docker and the Linux steps on every change here, with a serial port that has no inverter on it. The Proxmox steps are not checked that way.
+CI follows the Docker, Linux and Kubernetes steps on every change here, the first two with a serial port that has no inverter on it. The Proxmox steps are not checked that way.
 
 **Before you start**
 
@@ -112,6 +113,25 @@ pct enter 120
 - **A VM that takes the cable:** one with a USB device set by vendor and product ID can take it first. Set that device by its port instead.
 
 [eduuh/homelab](https://github.com/eduuh/homelab/blob/main/network/deploy-inverter-lxc.sh) does this with a script run from another computer. It also installs an MQTT broker, and gives cables back to the container by itself when they are plugged in again.
+
+## Kubernetes
+
+Only the page and its web server. The readers stay on the machine that has the cables, and VictoriaMetrics is yours to run: `scrape.yaml` shows what it has to collect.
+
+In a namespace for it, such as `solar`:
+
+1. Your settings: `kubectl -n solar create configmap solar-config --from-file=config.json`
+2. Your VictoriaMetrics, under the name `history`: `kubectl -n solar create service externalname history --external-name <service>.<namespace>.svc.cluster.local`. Its port has to be 8428.
+3. The page and the web server:
+
+   ```bash
+   kubectl apply --server-side -n solar -k "https://github.com/eduuh/inverter-view?ref=web-dist"
+   kubectl apply --server-side -n solar -k "https://github.com/eduuh/inverter-view//install?ref=master"
+   ```
+
+Then point your ingress at the Service `solar-view`, port 80. It has no login.
+
+To follow every change here by itself, let Flux pull both: [eduuh/homelab](https://github.com/eduuh/homelab/blob/main/cluster/monitoring/solar-view.yaml) does.
 
 ## More inverters
 
