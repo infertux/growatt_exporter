@@ -10,6 +10,8 @@ export interface SourceContext {
   batteries: BatteryDriver | null;
   /** Add up inverters in parallel. */
   parallel?: boolean;
+  /** Which of several inverters it is. The driver's metrics already say so; the batteries' do not. */
+  inverter?: number;
   clock: Clock;
   /** Volts below which the grid is out, and % from which the battery is full. */
   outVolts: number;

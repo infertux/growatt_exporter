@@ -13,7 +13,7 @@ const times = (m: Metric) => scale(m) === 1 ? "" : ` * ${scale(m)}`;
 const MAX_STEP_KWH = 3;
 
 /** The queries, apart from the fetching so that they can be tested. */
-export function queries({ driver, batteries, outVolts, fullAt, parallel, options }: Pick<SourceContext, "driver" | "batteries" | "outVolts" | "fullAt" | "parallel"> & { options?: SourceContext["options"] }) {
+export function queries({ driver, batteries, outVolts, fullAt, parallel, inverter, options }: Pick<SourceContext, "driver" | "batteries" | "outVolts" | "fullAt" | "parallel" | "inverter"> & { options?: SourceContext["options"] }) {
   /** A metric with the labels that pick out this system, and any others. */
   const pick = (metric: string, more: Record<string, string> = {}) => {
     const labels = Object.entries({ ...options?.match, ...more }).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(",");
@@ -30,6 +30,9 @@ export function queries({ driver, batteries, outVolts, fullAt, parallel, options
      zero that does not move at all for an hour is not real. */
   const stuck = (span: number) => `(sum(changes(${load}[${span}s])) == 0 and sum(max_over_time(${load}[${span}s])) > 0)`;
   const all = (parts: [string, string][]) => `union(${parts.map(([id, q]) => `label_set(${q}, "r", "${id}")`).join(", ")})`;
+  /* Leaves out the packs of other inverters, rather than keeping its own: so a store that does not say
+     which is whose yet still shows them. */
+  const owned = (q: string) => batteries?.owner && inverter != null ? `(${q} unless on(${batteries.labels.pack}) ${pick(`${batteries.owner.metric}{${batteries.owner.inverter}!="${inverter}"}`)})` : q;
   const energies = ENERGIES.filter(e => driver.energy[e]);
   return {
     stuck,
@@ -50,8 +53,8 @@ export function queries({ driver, batteries, outVolts, fullAt, parallel, options
     gotFull: charge && ((seconds: number) => `min(tfirst_over_time((max(${name(charge)}) >= ${fullAt} and max(max_over_time(${name(charge)}[1h] offset 5m)) < ${fullAt})[${seconds}s:5m]))`),
     wasFull: charge && ((seconds: number) => `min(tfirst_over_time((max(${name(charge)}) >= ${fullAt})[${seconds}s:5m]))`),
     stuckHours: `count_over_time(${stuck(3600)}[1d:1h])`,
-    packs: batteries && all(([["up", batteries.up], ["cell", batteries.cellVolts], ["temperature", batteries.temperature], ...Object.entries(batteries.metrics)] as [string, string][]).map(([id, m]) => [id, pick(m)])),
-    packAverages: batteries && all((["charge", "amps", "volts", "watts"] as const).map(id => [id, `avg_over_time(${pick(batteries.metrics[id])}[5m])`])),
+    packs: batteries && all(([["up", batteries.up], ["cell", batteries.cellVolts], ["temperature", batteries.temperature], ...Object.entries(batteries.metrics)] as [string, string][]).map(([id, m]) => [id, owned(pick(m))])),
+    packAverages: batteries && all((["charge", "amps", "volts", "watts"] as const).map(id => [id, owned(`avg_over_time(${pick(batteries.metrics[id])}[5m])`)])),
     packSeries: batteries && ((pack: string, id: PackReading, step: number) => `avg(avg_over_time(${pick(batteries.metrics[id], { [batteries.labels.pack]: pack })}[${step}s]))`),
   };
 }

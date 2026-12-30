@@ -1,4 +1,4 @@
-import { DAY, W, now, type Colour, type Energy, type InverterDriver, type Reading, type Source, type Span, type System } from "../core";
+import { DAY, W, now, type Colour, type Energy, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
 import type { Series } from "../components/LineChart";
 import type { LegendEntry } from "../components/Legend";
 
@@ -6,6 +6,14 @@ import type { LegendEntry } from "../components/Legend";
 export const POWER: [name: string, colour: Colour, id: Reading][] = [["Load", "house", "loadPower"], ["Solar", "solar", "solarPower"], ["Grid", "grid", "gridPower"], ["Battery", "battery", "batteryPower"]];
 /** For lines that are batteries or inverters, by their order. */
 export const LINES: Colour[] = ["battery", "battery-2", "house", "solar"];
+/** One for each of any number of inverters. After the fourth the colours come round again, dashed. */
+export const lineOf = (i: number): { colour: Colour; dashed: boolean } => ({ colour: LINES[i % LINES.length]!, dashed: i >= LINES.length });
+/** Adds up lines that share their times. Where one has no point, the others still count. */
+export function added(lines: Point[][]): Point[] {
+  const sum = new Map<number, number>();
+  for (const [t, v] of lines.flat()) sum.set(t, (sum.get(t) ?? 0) + v);
+  return [...sum].sort((a, b) => a[0] - b[0]);
+}
 /** Those of them this inverter reports. */
 export const powerOf = (driver: InverterDriver) => POWER.filter(([, , id]) => driver.metrics[id]);
 export const powerLegend = (driver: InverterDriver) => powerOf(driver).map(([name, colour]): LegendEntry => [name === "Battery" ? "Battery, below 0 in use" : name, colour]);

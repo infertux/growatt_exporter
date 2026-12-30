@@ -11,6 +11,7 @@ const batteryPack: BatteryDriver = {
   cellVolts: "battery_pack_cell_voltage",
   temperature: "battery_pack_temperature",
   labels: { pack: "pack", cell: "cell" },
+  owner: { metric: "battery_pack_info", inverter: "inverter" },
 };
 
 export const batteryDrivers: BatteryDriver[] = [batteryPack];
