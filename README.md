@@ -89,6 +89,27 @@ It uses the local time zone of the machine running the exporter, so make sure th
 ## Solar page
 
 [web](web/README.md) is a web page that shows the readings, for this and other makes of inverter.
+These are from a house with a Growatt SPF 3000TL HVM-24 and two batteries.
+
+**Now**: the power flowing between the panels, grid, battery and house, the last 24 hours, and the grid's outages over 30 days.
+
+![Now tab: power flow, the last 24 hours and battery charge](doc/solar-page-now.png)
+
+**Charts**: power, battery charge, grid voltage and inverter temperature, over a day, a week, a month or everything.
+
+![Charts tab: power, battery, grid voltage and inverter temperature](doc/solar-page-charts.png)
+
+**Totals**: energy used, made, and taken from the grid and battery by day or month, the highest load, and when the battery got full.
+
+![Totals tab: energy by day, highest load and when the battery got full](doc/solar-page-totals.png)
+
+**Batteries**: each battery's charge, current, temperature, cycles and cell voltages, checked against what the inverter says.
+
+![Batteries tab: two batteries, their cells, and a comparison with the inverter](doc/solar-page-batteries.png)
+
+**Inverter**: its readings and settings.
+
+![Inverter tab: readings and settings](doc/solar-page-inverter.png)
 
 ## Kudos
 
