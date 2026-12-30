@@ -1,0 +1,9 @@
+# What the history collects. Another inverter is another target.
+global:
+  scrape_interval: 30s
+scrape_configs:
+  - job_name: solar
+    static_configs:
+      - targets:
+          - inverter-1:9105
+          - batteries:9106

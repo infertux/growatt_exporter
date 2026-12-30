@@ -1,0 +1,12 @@
+[Unit]
+Description=Every solar reading, kept for good
+
+[Service]
+ExecStart=/usr/local/bin/victoria-metrics-prod -storageDataPath=/var/lib/solar-history -retentionPeriod=100y -httpListenAddr=127.0.0.1:8428 -promscrape.config=/etc/solar/scrape.yaml
+Restart=always
+RestartSec=5
+DynamicUser=yes
+StateDirectory=solar-history
+
+[Install]
+WantedBy=multi-user.target

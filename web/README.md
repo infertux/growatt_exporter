@@ -21,8 +21,8 @@ SOLAR_SITE=https://solar.example npm run dev
 
 | Make | `driver` | Read through | State |
 |---|---|---|---|
-| Growatt SPF | `growatt-spf` | Solar Assistant, or a bridge with its topics | in daily use, on an SPF 3000TL HVM-24 |
-| SRNE HF, HT, HFP, HEV, HESP | `srne` | Solar Assistant, or a bridge with its topics | not yet tried on an SRNE |
+| Growatt SPF | `growatt-spf` | [our reader](../install/README.md), or Solar Assistant | in daily use, on an SPF 3000TL HVM-24 |
+| SRNE HF, HT, HFP, HEV, HESP | `srne` | [our reader](../install/README.md#srne) for one phase and one PV input, or Solar Assistant | not yet tried on an SRNE |
 
 The make is a setting in `config.json`, not a choice on the page.
 
@@ -90,7 +90,7 @@ When your metrics or MQTT topics do not start as Solar Assistant's do, say so in
 
 Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: their power added up, a card for each, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The header has a button for each one's own pages, with the names you gave them.
 
-Inverters that publish to one broker as `inverter_1`, `inverter_2` and so on, as the bridge in eduuh/homelab does, are told apart by `inverter`. Its batteries and totals go with it:
+Inverters that publish to one broker as `inverter_1`, `inverter_2` and so on, as our reader does, are told apart by `inverter`. Its batteries and totals go with it:
 
 ```json
 "systems": [

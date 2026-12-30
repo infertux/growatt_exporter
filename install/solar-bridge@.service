@@ -1,0 +1,18 @@
+# One inverter: solar-bridge@1 is number 1, set up in /etc/solar/inverter-1.env.
+[Unit]
+Description=Solar inverter %i
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/solar/inverter-%i.env
+ExecStart=/usr/bin/python3 -I /opt/solar/reader/inverter_bridge.py --number %i --port ${PORT} --capacity ${BATTERY_KWH} --metrics-port ${METRICS_PORT} $MORE
+Restart=always
+RestartSec=5
+DynamicUser=yes
+SupplementaryGroups=dialout
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

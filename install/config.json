@@ -1,0 +1,16 @@
+{
+  "title": "Solar",
+  "timeZone": "Africa/Nairobi",
+  "systems": [
+    {
+      "id": "house",
+      "name": "House",
+      "driver": "growatt-spf",
+      "source": { "type": "victoria-metrics" },
+      "names": { "metrics": "inverter_" },
+      "inverter": 1,
+      "settingsNote": "",
+      "stoppedHint": "Check the inverter's USB cable and the program that reads it."
+    }
+  ]
+}

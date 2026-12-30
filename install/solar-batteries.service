@@ -1,0 +1,17 @@
+[Unit]
+Description=SRNE batteries, read only
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/solar/batteries.env
+ExecStart=/usr/bin/python3 -I /opt/solar/reader/battery_reader.py --metrics-port 9106 $CABLES
+Restart=always
+RestartSec=5
+DynamicUser=yes
+SupplementaryGroups=dialout
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

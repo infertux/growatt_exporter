@@ -1,6 +1,6 @@
 # Adding an inverter
 
-A driver says where an inverter's readings are kept and what its settings are. It does not read the inverter: something else must already put the readings in the store, such as Solar Assistant, `growatt_exporter` or a script of your own.
+A driver says where an inverter's readings are kept and what its settings are. It does not read the inverter: something else must already put the readings in the store, such as `reader/inverter_bridge.py`, Solar Assistant or a script of your own.
 
 Growatt SPF and SRNE are there already, for inverters read through Solar Assistant. It uses the same topics for every make, so a driver for another make read through it is short: copy `src/drivers/srne.ts`, which starts from `...solarAssistant`, and change the id, the name and the rows.
 
