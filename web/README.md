@@ -118,7 +118,7 @@ The `victoria-metrics` source uses functions that plain Prometheus lacks. The we
 
 ## Deploying
 
-A merge to `master` builds the page and puts the files on the branch `web-dist`. Serve them with any web server, or let Flux pull that branch: it holds a `kustomization.yaml` that makes a ConfigMap, `solar-page`, of them. [eduuh/homelab](https://github.com/eduuh/homelab) does that in `cluster/monitoring/solar-view.yaml`, with its own `config.json`.
+A merge to `master` builds the page and puts the files on the branch `web-dist`. Serve them with any web server, or let Flux pull that branch: it holds a `kustomization.yaml` that makes a ConfigMap, `solar-page`, of them. The web server for that is in [install](../install/README.md#kubernetes).
 
 ## Look
 

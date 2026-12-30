@@ -55,6 +55,31 @@ jobs:
       - if: failure()
         run: docker compose ps -a; docker compose logs --tail 40
 
+  kubernetes:
+    # kind and kubectl are on GitHub's machine. The history is a stand-in: this checks that the
+    # server starts under "restricted" and serves the page and the settings.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          set -euo pipefail
+          kind create cluster --wait 90s
+          kubectl create namespace solar
+          kubectl label namespace solar pod-security.kubernetes.io/enforce=restricted
+          kubectl -n solar create configmap solar-config --from-file=install/config.json
+          kubectl -n solar create service externalname history --external-name kubernetes.default.svc.cluster.local
+          kubectl apply --server-side -n solar -k "https://github.com/eduuh/inverter-view?ref=web-dist"
+          kubectl apply --server-side -n solar -k install
+          kubectl -n solar rollout status deployment/solar-view --timeout 120s
+          kubectl -n solar port-forward service/solar-view 8080:80 >/dev/null &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8080/healthz
+          curl -fsS http://localhost:8080/config.json | cmp - install/config.json
+          curl -fsS http://localhost:8080/"$(curl -fsS http://localhost:8080/ | grep -oE '[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js' | head -1)" | grep -q victoria-metrics
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/admin/tsdb/delete_series)" = 404 ]
+      - if: failure()
+        run: kubectl -n solar describe pods; kubectl -n solar logs deployment/solar-view --tail 40
+
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 10
