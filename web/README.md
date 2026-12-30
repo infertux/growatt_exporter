@@ -80,6 +80,12 @@ Read when the page opens, so a site is set up without building anything. `public
 }
 ```
 
+When your metrics or MQTT topics do not start as Solar Assistant's do, say so in the system's entry, and replace the note under the settings if it is not true for you:
+
+```json
+"names": { "metrics": "pv_", "topic": "my_house" }, "settingsNote": "Settings are changed on the inverter."
+```
+
 ## Several inverters
 
 Give each its own entry in `systems`, of any make. The site then opens on All: their power added up, a card for each, and a chart of them side by side. The header has a button for each one's own pages, with the names you gave them.

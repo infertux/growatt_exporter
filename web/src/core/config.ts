@@ -1,5 +1,6 @@
 import { drivers } from "../drivers";
 import { batteryDrivers } from "../drivers/batteries";
+import { renamed } from "../drivers/solar-assistant";
 import { sources } from "../sources";
 import { makeClock, now, type Clock } from "./time";
 import type { BatteryDriver, InverterDriver, SiteConfig, Source, SystemConfig } from "./types";
@@ -34,7 +35,7 @@ export function makeSite(config: SiteConfig): Site {
     const where = `config.json, system "${c.id}"`;
     if (!/^[\w-]+$/.test(c.id ?? "") || ids.has(c.id)) throw new Error(`${where}: every system needs its own id, of letters, digits and dashes, and not "all".`);
     ids.add(c.id);
-    const driver = pick(drivers, c.driver, "driver", where);
+    const made = renamed(pick(drivers, c.driver, "driver", where), c.names), driver = { ...made, settingsNote: c.settingsNote ?? made.settingsNote };
     const batteries = c.batteries ? pick(batteryDrivers, c.batteries, "battery driver", where) : null;
     const gridVolts = c.gridVolts ?? { out: 50, low: 200 }, fullAt = c.fullAt ?? 97;
     const kind = pick(sources, c.source?.type, "source", where);

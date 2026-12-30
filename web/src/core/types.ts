@@ -155,6 +155,10 @@ export interface SystemConfig {
   wrongClock?: [string, string][];
   /** Stand in for readings the inverter does not give, such as {"capacity": 5.1}. */
   defaults?: Readings;
+  /** What the metrics and topics start with, when not as Solar Assistant's: {"metrics": "solar_", "topic": "solar_assistant"}. */
+  names?: { metrics?: string; topic?: string };
+  /** Said under the settings on the Inverter page, in place of the driver's own note. "" is: nothing. */
+  settingsNote?: string;
   /** What to look at when the readings stop. */
   stoppedHint?: string;
   /** Extra panels on the Inverter page. A value that starts with https:// is a link. */

@@ -56,6 +56,20 @@ group("state", () => {
   });
 });
 
+group("names", () => {
+  const system = (more: object) => makeSite({ title: "x", timeZone: "UTC", systems: [{ id: "a", name: "A", driver: "growatt-spf", source: { type: "victoria-metrics" }, ...more }] }).systems[0]!.driver;
+  it("are Solar Assistant's unless the site says otherwise", () => {
+    expect(system({})).toEqual(growattSpf);
+    const d = system({ names: { metrics: "pv_", topic: "my_house" }, settingsNote: "" });
+    expect(d.metrics).toMatchObject({ loadPower: "pv_load_power", solarPower1: "pv_pv_power_1" });
+    expect(d.energy.used).toBe("pv_load_energy");
+    expect(d.heartbeat).toBe('pv_message_total{topic="my_house_inverter_1"}');
+    expect(d.settingsNote).toBe("");
+    expect(JSON.stringify([d.metrics, d.energy, d.heartbeat])).not.toContain("solar_");
+  });
+  it("cannot carry a query", () => expect(() => system({ names: { topic: 'x"}' } })).toThrow());
+});
+
 group("facts", () => {
   it("fills in readings, and a dash for what is missing", () => expect(fill("{a|W|0} ({b|%|0}), {c|V|1}", { a: 12.4, b: 3 })).toBe("12 W (3%), –"));
 });

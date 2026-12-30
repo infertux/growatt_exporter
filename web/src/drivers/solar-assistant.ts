@@ -1,4 +1,4 @@
-import type { InverterDriver } from "../core/types";
+import type { InverterDriver, Metric } from "../core/types";
 
 /* Solar Assistant's MQTT topics, as mqtt-exporter turns them into metrics. Solar Assistant
    uses the same topics for every make of inverter, so a driver for one that is read through
@@ -19,3 +19,11 @@ export const solarAssistant = {
   parallelLabel: "topic",
   heartbeat: 'solar_message_total{topic="solar_assistant_inverter_1"}',
 } satisfies Partial<InverterDriver>;
+
+/** The driver for a site whose metrics or topics start with something else. */
+export function renamed(driver: InverterDriver, { metrics = "solar_", topic = "solar_assistant" }: { metrics?: string; topic?: string } = {}): InverterDriver {
+  if (![metrics, topic].every(x => /^\w+$/.test(x))) throw new Error("names may only have letters, digits and _.");
+  const name = (m: string) => m.replace(/^solar_/, metrics);
+  const all = <T extends object>(list: T) => Object.fromEntries(Object.entries(list).map(([id, m]: [string, Metric]) => [id, typeof m === "string" ? name(m) : { ...m, metric: name(m.metric) }])) as T;
+  return { ...driver, metrics: all(driver.metrics), energy: all(driver.energy), heartbeat: driver.heartbeat && name(driver.heartbeat).replace('"solar_assistant_', `"${topic}_`) };
+}
