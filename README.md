@@ -1,11 +1,49 @@
-# growatt_exporter
+# inverter-view
+
+See what your solar inverters and batteries are doing, now and over time. There are two parts, and each works without the other:
+
+- [**Solar page**](#solar-page): a web page of your readings.
+- [**growatt_exporter**](#growatt_exporter): a small C program that reads a Growatt inverter for Prometheus and Home Assistant. This repo is a fork of [infertux/growatt_exporter](https://github.com/infertux/growatt_exporter), where it comes from.
+
+## Run it
+
+[The install guide](https://github.com/eduuh/homelab/blob/main/network/solar/README.md) sets up the page with a Growatt SPF inverter on a USB cable: on Docker, on plain Linux, or in a Proxmox container. It reads the inverter with a program of its own, not with `growatt_exporter`, whose metrics the page does not know.
+
+To only look at the page, with made-up readings: [Try it](web/README.md#try-it).
+
+## Solar page
+
+[web](web/README.md) shows the readings of one inverter or several, each by itself and all added up, for Growatt SPF and other makes.
+These are from a house with a Growatt SPF 3000TL HVM-24 and two batteries.
+
+**Now**: the power flowing between the panels, grid, battery and house, the last 24 hours, and the grid's outages over 30 days.
+
+![Now tab: power flow, the last 24 hours and battery charge](doc/solar-page-now.png)
+
+**Charts**: power, battery charge, grid voltage and inverter temperature, over a day, a week, a month or everything.
+
+![Charts tab: power, battery, grid voltage and inverter temperature](doc/solar-page-charts.png)
+
+**Totals**: energy used, made, and taken from the grid and battery by day or month, the highest load, and when the battery got full.
+
+![Totals tab: energy by day, highest load and when the battery got full](doc/solar-page-totals.png)
+
+**Batteries**: each battery's charge, current, temperature, cycles and cell voltages, checked against what the inverter says.
+
+![Batteries tab: two batteries, their cells, and a comparison with the inverter](doc/solar-page-batteries.png)
+
+**Inverter**: its readings and settings.
+
+![Inverter tab: readings and settings](doc/solar-page-inverter.png)
+
+## growatt_exporter
 
 growatt_exporter is a standalone program written in C that can query [Growatt](https://www.growattenergy.com/) solar inverters and output metrics compatible with Prometheus, Grafana, MQTT and Home Assistant.
 This allows to monitor PV production, battery status, etc. on a nice Grafana interface.
 
 This has been tested extensively on the [SPF 5000 ES](https://www.growattenergy.com/product/growatt-spf-5000-es-off-grid/) but should work with any product offering a RS485 interface.
 
-## Screenshots
+### Screenshots
 
 ![PV Production](doc/pv-production.png)
 ![Inverter Output](doc/inverter-output.png)
@@ -13,22 +51,22 @@ This has been tested extensively on the [SPF 5000 ES](https://www.growattenergy.
 
 The complete list of sensors can be found in [growatt.h](src/growatt.h).
 
-## Build
+### Build
 
-### From source
+#### From source
 
 ```bash
 apt install clang libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev mosquitto-clients
 make
 ```
 
-### Using Docker
+#### Using Docker
 
 ```bash
 ./docker-build.sh
 ```
 
-## Install
+### Install
 
 1. Install runtime dependencies:
 
@@ -80,36 +118,11 @@ WantedBy=multi-user.target
 
 `systemctl enable --now growatt-exporter`
 
-### Inverter clock
+#### Inverter clock
 
 The exporter only reads from the inverter by default.
 Add `sync_clock = true` to also correct the inverter clock at startup and once a day.
 It uses the local time zone of the machine running the exporter, so make sure that is right (check with `timedatectl`).
-
-## Solar page
-
-[web](web/README.md) is a web page that shows the readings, for this and other makes of inverter.
-These are from a house with a Growatt SPF 3000TL HVM-24 and two batteries.
-
-**Now**: the power flowing between the panels, grid, battery and house, the last 24 hours, and the grid's outages over 30 days.
-
-![Now tab: power flow, the last 24 hours and battery charge](doc/solar-page-now.png)
-
-**Charts**: power, battery charge, grid voltage and inverter temperature, over a day, a week, a month or everything.
-
-![Charts tab: power, battery, grid voltage and inverter temperature](doc/solar-page-charts.png)
-
-**Totals**: energy used, made, and taken from the grid and battery by day or month, the highest load, and when the battery got full.
-
-![Totals tab: energy by day, highest load and when the battery got full](doc/solar-page-totals.png)
-
-**Batteries**: each battery's charge, current, temperature, cycles and cell voltages, checked against what the inverter says.
-
-![Batteries tab: two batteries, their cells, and a comparison with the inverter](doc/solar-page-batteries.png)
-
-**Inverter**: its readings and settings.
-
-![Inverter tab: readings and settings](doc/solar-page-inverter.png)
 
 ## Kudos
 
