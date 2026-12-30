@@ -1,0 +1,74 @@
+# Follows install/README.md, so that its steps keep working. The serial port has no
+# inverter on it: the bridge then says so (inverter_up 0), and that has to reach the page.
+name: Install
+
+on:
+  pull_request:
+    branches: ["master"]
+    paths:
+      - install/**
+      - reader/**
+      - .github/workflows/install.yml
+
+permissions:
+  contents: read
+
+env:
+  CHECK: |
+    set -euo pipefail
+    get() { curl -fsS "http://localhost:8080$1"; }
+    for _ in $(seq 40); do
+      if get '/api/v1/query?query=inverter_up' 2>/dev/null | grep -q '"0"\]' &&
+         get '/api/v1/query?query=battery_pack_up' | grep -q '"0"\]'; then up=1; break; fi
+      sleep 2
+    done
+    [ "${up:-}" = 1 ] || { echo "the readings do not reach the page" >&2; exit 1; }
+    get /config.json | grep -q '"inverter_"'
+    get /"$(get / | grep -oE '[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js' | head -1)" | grep -q victoria-metrics
+    for path in /api/v1/admin/tsdb/delete_series /api/v1/status/tsdb; do
+      [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080$path")" = 404 ]
+    done
+    echo "the page has its readings"
+
+jobs:
+  reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s reader/tests -v
+
+  docker:
+    # GitHub's own, which has Docker, systemd and a serial port.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: install
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sed -E 's|^INVERTER_1=.*|INVERTER_1=/dev/ttyS0|; s|^# BATTERIES_1=.*|BATTERIES_1=/dev/ttyS1|; s|^# COMPOSE|COMPOSE|; s|^# BATTERIES_1_COUNT|BATTERIES_1_COUNT|' env.example > .env
+          grep -q '^COMPOSE_PROFILES=batteries' .env
+          docker compose up -d --build
+      - run: bash -c "$CHECK"
+      - if: failure()
+        run: docker compose ps -a; docker compose logs --tail 40
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the README's steps
+        run: |
+          awk '/<!-- linux/ {on=1} /<!-- \/linux/ {on=0} on && /^```$/ {code=0} on && code {print} on && /^```bash$/ {code=1}' install/README.md |
+            sed "s|https://github.com/eduuh/inverter-view /opt/solar$|file://$GITHUB_WORKSPACE /opt/solar|; s|^PORT=.*|PORT=/dev/ttyS0|" > steps.sh
+          grep -q ttyS0 steps.sh
+          sudo git config --global --add safe.directory '*'
+          sudo bash -euxo pipefail steps.sh
+          echo 'CABLES=--cable /dev/ttyS1 2 1' | sudo tee /etc/solar/batteries.env
+          sudo systemctl enable --now solar-batteries
+      - run: bash -c "$CHECK"
+      - if: failure()
+        run: sudo journalctl --no-pager -n 80 -u 'solar-*' -u nginx

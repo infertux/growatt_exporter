@@ -2,3 +2,5 @@
 /growatt_exporter
 /html/
 /tests/mock-server
+__pycache__/
+/install/.env

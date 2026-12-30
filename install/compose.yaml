@@ -1,0 +1,52 @@
+# The solar page with one inverter: README.md, "Docker". What is yours goes in .env.
+name: solar
+
+x-reader: &reader
+  image: python:3.13-alpine
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # For another inverter copy this one: the name, the device, --number and the port.
+  # An SRNE also needs --make, srne in its command.
+  inverter-1:
+    <<: *reader
+    devices: ["${INVERTER_1:?set INVERTER_1 in .env}:/dev/inverter"]
+    volumes: ["../reader/inverter_bridge.py:/inverter_bridge.py:ro"]
+    command: [python, -u, /inverter_bridge.py, --port, /dev/inverter, --number, "1", --capacity, "${BATTERY_KWH_1:-5.1}", --metrics-port, "9105"]
+
+  # Only with COMPOSE_PROFILES=batteries in .env. --cable: the device, how many batteries are
+  # linked on it, and the number of their inverter. For another cable add a device and a --cable.
+  batteries:
+    <<: *reader
+    profiles: [batteries]
+    devices: ["${BATTERIES_1:-/dev/null}:/dev/battery-1"]
+    volumes: ["../reader/battery_reader.py:/battery_reader.py:ro"]
+    command: [python, -u, /battery_reader.py, --cable, /dev/battery-1, "${BATTERIES_1_COUNT:-1}", "1", --metrics-port, "9106"]
+
+  # Keeps every reading for good. It has no login, so its port is not published.
+  history:
+    image: victoriametrics/victoria-metrics:v1.159.0
+    restart: unless-stopped
+    command: [-storageDataPath=/storage, -retentionPeriod=100y, -promscrape.config=/etc/solar/scrape.yaml]
+    volumes: ["history:/storage", "./scrape.yaml:/etc/solar/scrape.yaml:ro"]
+
+  page:
+    build:
+      dockerfile_inline: |
+        FROM nginx:1.30-alpine
+        ADD --chmod=755 https://github.com/eduuh/inverter-view.git#web-dist /usr/share/nginx/html
+    restart: unless-stopped
+    user: "101:101"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [history]
+    ports: ["${PAGE_PORT:-8080}:8080"]
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./config.json:/etc/solar/config.json:ro"]
+    tmpfs: ["/var/cache/nginx:mode=1777", "/run:mode=1777"]
+
+volumes:
+  history:
