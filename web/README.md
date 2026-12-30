@@ -88,9 +88,20 @@ When your metrics or MQTT topics do not start as Solar Assistant's do, say so in
 
 ## Several inverters
 
-Give each its own entry in `systems`, of any make. The site then opens on All: their power added up, a card for each, and a chart of them side by side. The header has a button for each one's own pages, with the names you gave them.
+Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: their power added up, a card for each, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The header has a button for each one's own pages, with the names you gave them.
 
-When they share a store, `match` says which series are whose. An empty value means "without that label":
+Inverters that publish to one broker as `inverter_1`, `inverter_2` and so on, as the bridge in eduuh/homelab does, are told apart by `inverter`. Its batteries and totals go with it:
+
+```json
+"systems": [
+  { "id": "house", "name": "House", "driver": "growatt-spf", "source": { "type": "victoria-metrics" }, "inverter": 1, "batteries": "battery-pack" },
+  { "id": "workshop", "name": "Workshop", "driver": "growatt-spf", "source": { "type": "victoria-metrics" }, "inverter": 2, "batteries": "battery-pack", "since": "2027-01-15" }
+]
+```
+
+`since` is the first full day of that inverter's readings.
+
+When they share a store but not a broker, `match` says which series are whose. An empty value means "without that label":
 
 ```json
 "systems": [
@@ -101,7 +112,7 @@ When they share a store, `match` says which series are whose. An empty value mea
 
 The label comes from whatever collects the readings, such as `labels` on a Prometheus scrape target. The page refuses to start when two entries would read the same series.
 
-Inverters in parallel that feed one house and are read by one Solar Assistant are one entry, with `"parallel": true`. Their power is added up.
+Inverters in parallel that feed one house and are read by one Solar Assistant can also be one entry, with `"parallel": true`. Their power is added up, and none is shown by itself.
 
 The `victoria-metrics` source uses functions that plain Prometheus lacks. The web server has to pass `api/v1/query` and `api/v1/query_range` on to the store, and should pass nothing else: the store's other paths can delete.
 

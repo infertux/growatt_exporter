@@ -20,10 +20,22 @@ export const solarAssistant = {
   heartbeat: 'solar_message_total{topic="solar_assistant_inverter_1"}',
 } satisfies Partial<InverterDriver>;
 
+const each = (driver: InverterDriver, change: (metric: string) => string): InverterDriver => {
+  const all = <T extends object>(list: T) => Object.fromEntries(Object.entries(list).map(([id, m]: [string, Metric]) => [id, typeof m === "string" ? change(m) : { ...m, metric: change(m.metric) }])) as T;
+  return { ...driver, metrics: all(driver.metrics), energy: all(driver.energy) };
+};
+
 /** The driver for a site whose metrics or topics start with something else. */
 export function renamed(driver: InverterDriver, { metrics = "solar_", topic = "solar_assistant" }: { metrics?: string; topic?: string } = {}): InverterDriver {
   if (![metrics, topic].every(x => /^\w+$/.test(x))) throw new Error("names may only have letters, digits and _.");
   const name = (m: string) => m.replace(/^solar_/, metrics);
-  const all = <T extends object>(list: T) => Object.fromEntries(Object.entries(list).map(([id, m]: [string, Metric]) => [id, typeof m === "string" ? name(m) : { ...m, metric: name(m.metric) }])) as T;
-  return { ...driver, metrics: all(driver.metrics), energy: all(driver.energy), heartbeat: driver.heartbeat && name(driver.heartbeat).replace('"solar_assistant_', `"${topic}_`) };
+  return { ...each(driver, name), heartbeat: driver.heartbeat && name(driver.heartbeat).replace('"solar_assistant_', `"${topic}_`) };
+}
+
+/** The driver for one of several inverters under the same topics. The first one's totals are in "total", the
+    second's in "total_2". The weather forecast is for the place, so they share it. */
+export function numbered(driver: InverterDriver, n: number, topic = "solar_assistant"): InverterDriver {
+  if (!Number.isInteger(n) || n < 1) throw new Error("inverter is a number, from 1.");
+  const mine = `{topic=~"${topic}_(${n === 1 ? "inverter_1|battery_1|total" : `inverter_${n}|battery_${n}|total_${n}`}|weather)"}`;
+  return { ...each(driver, m => m + mine), heartbeat: driver.heartbeat?.replace(/_inverter_1"/, `_inverter_${n}"`) };
 }

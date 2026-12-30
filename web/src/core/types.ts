@@ -76,6 +76,8 @@ export interface BatteryDriver {
   cellVolts: string;
   temperature: string;
   labels: { pack: string; cell: string };
+  /** Says which inverter each pack is on, in the label `inverter`. */
+  owner?: { metric: string; inverter: string };
 }
 export type PackReading = "charge" | "amps" | "volts" | "watts" | "cycles" | "leftAh" | "fullAh";
 export interface Pack { id: string; up: boolean; values: Partial<Record<PackReading, number>>; cells: number[]; temperatures: number[] }
@@ -141,6 +143,9 @@ export interface SystemConfig {
   /** An id from src/drivers. */
   driver: string;
   source: SourceConfig;
+  /** Which inverter this is, from 1, when several publish under the same topics as inverter_1, inverter_2 and so on.
+      Each then has an entry here, and is shown by itself. */
+  inverter?: number;
   /** Several inverters work in parallel here and are read as one: their power is added up. */
   parallel?: boolean;
   /** An id from src/drivers/batteries.ts, when the batteries are read by themselves. */

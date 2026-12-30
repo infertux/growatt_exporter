@@ -5,7 +5,9 @@ import { describe, levelsOf, toState } from "../src/core/state";
 import { DAY, makeClock, nights } from "../src/core/time";
 import type { Readings, SiteConfig } from "../src/core/types";
 import { drivers } from "../src/drivers";
+import { batteryDrivers } from "../src/drivers/batteries";
 import { growattSpf } from "../src/drivers/growatt-spf";
+import { added, lineOf } from "../src/pages/power";
 import { daily, queries } from "../src/sources/victoria-metrics";
 import demoConfig from "../public/config.json";
 
@@ -68,6 +70,33 @@ group("names", () => {
     expect(JSON.stringify([d.metrics, d.energy, d.heartbeat])).not.toContain("solar_");
   });
   it("cannot carry a query", () => expect(() => system({ names: { topic: 'x"}' } })).toThrow());
+});
+
+group("several inverters under the same topics", () => {
+  const site = (...systems: object[]) => makeSite({ title: "x", timeZone: "UTC", systems: systems.map((s, i) => ({ id: `s${i}`, name: "", driver: "growatt-spf", source: { type: "victoria-metrics" }, ...s })) });
+  it("each read their own", () => {
+    const [one, two, three] = site({ inverter: 1 }, { inverter: 2 }, { inverter: 3, names: { topic: "pv" } }).systems.map(s => s.driver);
+    expect(one!.metrics.loadPower).toBe('solar_load_power{topic=~"solar_assistant_(inverter_1|battery_1|total|weather)"}');
+    expect(two!.energy.solar).toBe('solar_pv_energy{topic=~"solar_assistant_(inverter_2|battery_2|total_2|weather)"}');
+    expect(two!.heartbeat).toBe('solar_message_total{topic="solar_assistant_inverter_2"}');
+    expect(three!.metrics.charge).toContain('"pv_(inverter_3|');
+  });
+  it("are not mixed up or counted twice", () => {
+    expect(() => site({ inverter: 2 }, { inverter: 2 })).toThrow('reads the same series as "s0"');
+    expect(() => site({}, { inverter: 2 })).toThrow('Give both an "inverter" number');
+    expect(() => site({ inverter: 1, parallel: true })).toThrow("Leave one of them out");
+    for (const inverter of [0, 1.5, '1"}' as never]) expect(() => site({ inverter })).toThrow("from 1");
+  });
+  it("only show the batteries that are not another's", () => {
+    const ask = (inverter?: number) => queries({ driver: growattSpf, batteries: batteryDrivers[0]!, outVolts: 50, fullAt: 97, inverter });
+    expect(ask(2).packs).toContain('(battery_pack_up unless on(pack) battery_pack_info{inverter!="2"})');
+    expect(ask(2).packAverages).toContain('(avg_over_time(battery_pack_current[5m]) unless on(pack) battery_pack_info{inverter!="2"})');
+    expect(ask().packs).not.toContain("unless");
+  });
+  it("add up, also where one has no reading", () => {
+    expect(added([[[1, 10], [2, 20]], [[2, 5], [3, 7]], [[2, 1]]])).toEqual([[1, 10], [2, 26], [3, 7]]);
+    expect(new Set(Array.from({ length: 8 }, (_, i) => JSON.stringify(lineOf(i)))).size).toBe(8);
+  });
 });
 
 group("facts", () => {
