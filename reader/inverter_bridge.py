@@ -12,9 +12,9 @@ goes on unchanged. --metrics-port serves the same readings to Prometheus as inve
 
 Read only unless started with --control. Then whoever may use the broker, such as Home
 Assistant, can change output and charger source priority over Solar Assistant's /set topics,
-and on an SRNE also the three charges at which it changes over: WRITABLE and SRNE_WRITABLE.
-Nothing else can be written: no battery voltage or type, as a bad value there reaches a
-lithium bank. What is refused is said on inverter_1/setting_failed.
+and the three charges at which it changes over: WRITABLE and SRNE_WRITABLE. Nothing else can
+be written: no battery voltage or type, as a bad value there reaches a lithium bank. What is
+refused is said on inverter_1/setting_failed.
 
   inverter_bridge.py --dump   print every raw register once and exit
   inverter_bridge.py --once   print the decoded topics once and exit
@@ -213,30 +213,48 @@ class Choice:
 
 
 class Percent:
-    """A whole number of %. Some share their register: this is then its lower half."""
+    """A whole number of %. Some share their register: this is then its lower half.
+    scale: what the register holds for 1%."""
 
     domain = "number"
 
-    def __init__(self, register, low, high, half=False):
-        self.register, self.low, self.high, self.half = register, low, high, half
+    def __init__(self, register, low, high, half=False, scale=1):
+        self.register, self.low, self.high, self.half, self.scale = register, low, high, half, scale
         self.announced = {"min": low, "max": high, "step": 1, "unit_of_measurement": "%", "mode": "box"}
 
     def allows(self, value):
-        return self.low <= (value & 0xFF if self.half else value) <= self.high
+        return (self.half or value % self.scale == 0) and self.low <= self.level(value) <= self.high
+
+    def level(self, value):
+        """The % in what the register holds."""
+        return value & 0xFF if self.half else round(value / self.scale)
 
     def value(self, text, before):
         # Not int() alone, which takes "1_0", " 10" and other scripts' digits.
         if not (text.isascii() and text.isdigit() and len(text) <= 3 and self.low <= int(text) <= self.high):
             raise ModbusError(f"{text!r} is not a whole number from {self.low} to {self.high}")
-        return before & 0xFF00 | int(text) if self.half else int(text)
+        return before & 0xFF00 | int(text) if self.half else int(text) * self.scale
 
 
 # What --control may change on a Growatt: topic suffix -> setting. Solar/Utility/Battery
 # is left out: the inverter accepts it and keeps its old mode.
+#
+# The three charges are not in our document. 37, 82 and 95 are BatLowToUtiVolt, wBatLowCutOff
+# and uwAC2BatVolt in Growatt's V0.26, and 0xAHA/Growatt_ModbusTCP measured them on an SPF 5000 ES:
+# tenths of a % with a lithium battery, tenths of a volt with any other. See check_growatt.
+#
+# Either make switches off at 15% at most: servers are commonly shut down at 20, and that has to
+# come first.
 WRITABLE = {
     "inverter_1/output_source_priority": Choice(1, {n: OUTPUT_PRIORITY[n] for n in (0, 1, 2)}),
     "inverter_1/charger_source_priority": Choice(2, CHARGER_PRIORITY),
+    "inverter_1/shutdown_battery_capacity": Percent(82, 5, 15, scale=10),
+    "inverter_1/to_grid_battery_capacity": Percent(37, 10, 80, scale=10),
+    "inverter_1/back_to_battery_capacity": Percent(95, 20, 100, scale=10),
 }
+LEVELS = [suffix for suffix, setting in WRITABLE.items() if setting.domain == "number"]  # lowest first
+GAP = 5  # % at least between two of them, or it would switch to and fro
+BATTERY_TYPE_REGISTER, LITHIUM = 39, 3
 
 
 def write_request(register, value, unit=1, writable=WRITABLE):
@@ -250,7 +268,30 @@ def holding(port, register):
     return read(port, READ_HOLDING, register, 1)[0]
 
 
-def change_setting(port, suffix, option, tries=3, writable=WRITABLE, now=holding, check=None):
+def check_order(port, suffix, option, writable=WRITABLE, now=holding):
+    """It must switch off below where it moves to the grid, and go back to the battery above that.
+    A Growatt takes a write against that order and then undoes it, without a word."""
+    if suffix not in LEVELS:
+        return
+    place_ = LEVELS.index(suffix)
+    for i, other in enumerate(LEVELS):
+        if abs(i - place_) != 1:
+            continue
+        level = writable[other].level(now(port, writable[other].register))
+        apart = (level - int(option)) * (i - place_)
+        if apart < GAP:
+            name = other.split("/")[1]
+            raise ModbusError(f"{option}% must be at least {GAP} {'below' if i > place_ else 'above'} {name}, {level}%")
+
+
+def check_growatt(port, suffix, option):
+    """With another battery than lithium the same registers are volts: 100 is then 10 V, not 10%."""
+    if suffix in LEVELS and holding(port, BATTERY_TYPE_REGISTER) != LITHIUM:
+        raise ModbusError("the charges can only be set for a lithium battery that reports its charge")
+    check_order(port, suffix, option)
+
+
+def change_setting(port, suffix, option, tries=3, writable=WRITABLE, now=holding, check=check_growatt):
     """Set one writable setting. Returns whether it had to be changed.
 
     Only reading the register back counts as success: a Growatt can acknowledge
@@ -343,7 +384,7 @@ def decode_settings(regs):
     return {
         **named("inverter_1/output_source_priority", OUTPUT_PRIORITY, regs[1]),
         **named("inverter_1/charger_source_priority", CHARGER_PRIORITY, regs[2]),
-        **named("inverter_1/battery_type", BATTERY_TYPE, regs[39]),
+        **named("inverter_1/battery_type", BATTERY_TYPE, regs[BATTERY_TYPE_REGISTER]),
         "inverter_1/serial_number": struct.pack(">5H", *regs[23:28]).decode("ascii", "replace"),
         "inverter_1/max_charge_current": regs[34],
         "inverter_1/battery_absorption_charge_voltage": regs[35] / 10,
@@ -383,8 +424,7 @@ SRNE_READS = {  # start -> how many. Longer ones run into registers that some mo
 SRNE_OUTPUT_PRIORITY = {0: "Solar first", 1: "Utility first", 2: "Solar/Battery/Utility"}
 SRNE_CHARGER_PRIORITY = {0: "Solar first", 1: "Utility first", 2: "Solar and utility simultaneously", 3: "Solar only"}
 
-# What --control may change. It switches off at 15% at most: servers are commonly shut down
-# at 20, and that has to come first.
+# What --control may change.
 SRNE_WRITABLE = {
     "inverter_1/output_source_priority": Choice(0xE204, SRNE_OUTPUT_PRIORITY),
     "inverter_1/charger_source_priority": Choice(0xE20F, SRNE_CHARGER_PRIORITY),
@@ -392,8 +432,6 @@ SRNE_WRITABLE = {
     "inverter_1/to_grid_battery_capacity": Percent(0xE01F, 10, 80),
     "inverter_1/back_to_battery_capacity": Percent(0xE020, 20, 100),
 }
-SRNE_LEVELS = [suffix for suffix, setting in SRNE_WRITABLE.items() if setting.domain == "number"]  # lowest first
-SRNE_GAP = 5  # % at least between two of them, or it would switch to and fro
 
 SRNE_FAULTS = 0x0204, 4  # first register, how many: the codes of the faults it has now, or 0
 NO_BATTERY_LINK = 58
@@ -462,18 +500,7 @@ def steady(port, register):
 
 
 def check_srne_order(port, suffix, option):
-    """It must switch off below where it moves to the grid, and go back to the battery above that."""
-    if suffix not in SRNE_LEVELS:
-        return
-    place_ = SRNE_LEVELS.index(suffix)
-    for i, other in enumerate(SRNE_LEVELS):
-        if abs(i - place_) != 1:
-            continue
-        level = steady(port, SRNE_WRITABLE[other].register) & 0xFF
-        apart = (level - int(option)) * (i - place_)
-        if apart < SRNE_GAP:
-            name = other.split("/")[1]
-            raise ModbusError(f"{option}% must be at least {SRNE_GAP} {'below' if i > place_ else 'above'} {name}, {level}%")
+    check_order(port, suffix, option, SRNE_WRITABLE, steady)
 
 
 def decode_srne(regs):

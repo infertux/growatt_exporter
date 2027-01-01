@@ -520,18 +520,54 @@ OUTPUT, CHARGER = "inverter_1/output_source_priority", "inverter_1/charger_sourc
 
 
 class Control(unittest.TestCase):
-    """HOLDING starts on Utility first (2), Solar and utility simultaneously (1)."""
+    """HOLDING starts on Utility first (2), Solar and utility simultaneously (1), a lithium battery,
+    off at 15%, to the grid at 20, back at 30."""
 
-    def test_only_the_two_priorities_can_be_written(self):
-        allowed = []
+    def test_only_these_can_be_written(self):
+        allowed = {}
         for register in range(256):
-            for value in range(256):
+            for value in range(0x480):
                 try:
                     ib.write_request(register, value)
-                    allowed.append((register, value))
+                    allowed.setdefault(register, []).append(value)
                 except ValueError:
                     pass
-        self.assertEqual(allowed, [(1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (2, 2)])
+        self.assertEqual(allowed, {1: [0, 1, 2], 2: [0, 1, 2], 82: list(range(50, 151, 10)),
+                                   37: list(range(100, 801, 10)), 95: list(range(200, 1001, 10))})
+
+    def test_the_charges(self):
+        port = FakePort()
+        for suffix, option in ((SHUTDOWN, "10"), (BACK, "45"), (TO_GRID, "40")):
+            self.assertTrue(ib.change_setting(port, suffix, option))
+        self.assertFalse(ib.change_setting(port, TO_GRID, "40"))
+        self.assertEqual(port.written, [(82, 100), (95, 450), (37, 400)])
+        settings = ib.read_settings(port)
+        self.assertEqual([settings[suffix] for suffix in (SHUTDOWN, TO_GRID, BACK)], [10, 40, 45])
+
+    def test_impossible_charges(self):
+        port = FakePort()
+        for suffix, options in {SHUTDOWN: ("4", "16", "150", "", "-5", "10.0"), TO_GRID: ("9", "81"), BACK: ("19", "101")}.items():
+            for option in options:
+                with self.subTest(suffix, option=option), self.assertRaises(ib.ModbusError):
+                    ib.change_setting(port, suffix, option)
+        self.assertEqual(port.written, [])
+
+    def test_the_charges_stay_in_order(self):
+        port = FakePort()
+        for suffix, option, other in ((TO_GRID, "19", "above shutdown_battery_capacity, 15%"), (TO_GRID, "26", "below back_to_battery_capacity, 30%"),
+                                      (BACK, "24", "above to_grid_battery_capacity, 20%")):
+            with self.subTest(option), self.assertRaisesRegex(ib.ModbusError, other):
+                ib.change_setting(port, suffix, option)
+        self.assertEqual(port.written, [])
+
+    def test_charges_are_volts_without_a_lithium_battery(self):
+        for battery in (0, 1, 2, 4):
+            port = FakePort()
+            port.holding[39] = battery
+            with self.subTest(battery), self.assertRaisesRegex(ib.ModbusError, "lithium"):
+                ib.change_setting(port, SHUTDOWN, "10")
+            self.assertEqual(port.written, [])
+            self.assertTrue(ib.change_setting(port, OUTPUT, "Solar first"))  # the priorities do not depend on it
 
     def test_known_write(self):
         self.assertEqual(ib.write_request(1, 2).hex(), "01060001000259cb")
@@ -585,6 +621,14 @@ class Control(unittest.TestCase):
         broker, port = self.ask((0x30, f"test/{OUTPUT}/set", "Solar/Battery/Utility"))
         self.assertEqual(port.written, [(1, 0)])
         self.assertIn((f"test/{OUTPUT}/state", "Solar/Battery/Utility"), broker.published)
+
+    def test_a_charge_over_mqtt(self):
+        broker, port = self.ask((0x30, f"test/{TO_GRID}/set", "25"))
+        self.assertEqual(port.written, [(37, 250)])
+        self.assertIn((f"test/{TO_GRID}/state", "25"), broker.published)
+        config = json.loads(dict(broker.published)["homeassistant/number/test_inverter_1_to_grid_battery_capacity/config"])
+        self.assertEqual((config["unique_id"], config["min"], config["max"], config["command_topic"]),
+                         ("test_inverter_1_to_grid_battery_capacity", 10, 80, f"test/{TO_GRID}/set"))
 
     def test_a_refusal_shows_the_real_mode(self):
         broker, _ = self.ask((0x30, f"test/{OUTPUT}/set", "Solar first"), discards=True)
