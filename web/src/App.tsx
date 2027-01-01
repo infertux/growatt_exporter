@@ -3,6 +3,7 @@ import { ago, useEvery } from "./core";
 import type { Site, System } from "./core/config";
 import { readLive } from "./core/live";
 import { HereContext, type Live } from "./core/system";
+import type { Supply } from "./pages/Mains";
 import { Overview } from "./pages/Overview";
 import { pages as every } from "./pages";
 
@@ -49,15 +50,21 @@ function useTab(title: string, badge: string, bad: boolean) {
 }
 
 function All({ site, go }: { site: Site; go(system: System | null): void }) {
-  const { systems } = site, [lives, setLives] = useState<(Live | null)[] | null>(null);
+  const { systems } = site, [lives, setLives] = useState<(Live | null)[] | null>(null), [supply, setSupply] = useState<Supply | null>(null);
   // Each by itself: a store that does not answer must not hide the other inverters.
-  useEvery(15, () => { Promise.all(systems.map(s => readLive(s).catch(error => { console.error(error); return null; }))).then(setLives); }, []);
-  const silent = lives?.filter(l => !l?.state || l.latest.stopped).length ?? 0, out = lives?.some(l => l?.state && !l.state.gridUp) ?? false;
+  const ask = (s: System | null) => s && readLive(s).catch(error => { console.error(error); return null; });
+  useEvery(15, () => {
+    Promise.all(systems.map(ask)).then(setLives);
+    if (site.mains) Promise.all([ask(site.mains.all), ask(site.mains.part)]).then(([all, part]) => setSupply({ all: all ?? null, part: part ?? null }));
+  }, []);
+  const silent = lives?.filter(l => !l?.state || l.latest.stopped).length ?? 0;
+  // The main meter knows best: an inverter that is not connected to the grid always reads it as out.
+  const main = supply?.all, out = main?.state && !main.latest.stopped ? !main.state.gridUp : lives?.some(l => l?.state && !l.state.gridUp) ?? false;
   useTab(site.config.title, silent ? `${silent} not reporting` : out ? "Grid out" : "", silent > 0 || out);
   return <div className="wrap">
     <Header site={site} system={null} open={go} demo={systems.every(s => s.demo)} tone={!lives ? "" : silent ? "old" : "live"}
       status={!lives ? "Loading" : silent ? `${silent} of ${systems.length} not reporting` : `${systems.length} live`} />
-    <main aria-label="All inverters"><Overview site={site} lives={lives} /></main>
+    <main aria-label="All inverters"><Overview site={site} lives={lives} supply={supply} /></main>
   </div>;
 }
 

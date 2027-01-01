@@ -8,6 +8,8 @@ import type { Readings, SiteConfig } from "../src/core/types";
 import { drivers } from "../src/drivers";
 import { batteryDrivers } from "../src/drivers/batteries";
 import { growattSpf } from "../src/drivers/growatt-spf";
+import { meter } from "../src/drivers/meter";
+import { byMonth } from "../src/pages/Mains";
 import { added, lineOf } from "../src/pages/power";
 import { daily, queries } from "../src/sources/victoria-metrics";
 import demoConfig from "../public/config.json";
@@ -144,6 +146,34 @@ group("config", () => {
     const two = (a: object, b: object) => makeSite({ ...good, systems: [a, b].map((source, i) => ({ id: `s${i}`, name: "", driver: i ? "srne" : "growatt-spf", source: { type: "victoria-metrics", ...source } })) });
     expect(() => two({}, {})).toThrow('reads the same series as "s0"');
     expect(two({ match: { site: "" } }, { match: { site: "b" } }).systems).toHaveLength(2);
+  });
+});
+
+group("the main grid meter", () => {
+  const site = (mains: object) => makeSite({ ...(demoConfig as unknown as SiteConfig), mains: { name: "Main grid", topic: "meters_mains", source: { type: "demo" }, ...mains } });
+  it("reads its own topic", () => {
+    const q = queries({ driver: meter("meters_mains", "pv_"), batteries: null, outVolts: 50, fullAt: 97 });
+    expect(q.latest).toContain('avg(pv_meter_power{topic="meters_mains"})');
+    expect(q.energy!(900)).toContain('pv_meter_energy{topic="meters_mains"}[5m]');
+    expect(q.moving).toContain('pv_message_total{topic="meters_mains"}');
+  });
+  it("is old when no message comes, not when its load stays the same", () => {
+    const q = queries({ driver: meter("meters_mains"), batteries: null, outVolts: 50, fullAt: 97 });
+    expect(q.stuck(1200)).toBe('(sum(increase(solar_message_total{topic="meters_mains"}[10m])) == 0)');
+    expect(queries({ driver: growattSpf, batteries: null, outVolts: 50, fullAt: 97 }).stuck(1200)).toContain("changes(");
+  });
+  it("can be left out, and is checked", () => {
+    expect(makeSite({ ...(demoConfig as unknown as SiteConfig), mains: undefined }).mains).toBeNull();
+    expect(site({}).mains).toMatchObject({ all: { config: { name: "Main grid" } }, part: null });
+    for (const wrong of [{ topic: 'x"}' }, { topic: undefined }, { name: "" }, { prefix: "a-b" }, { source: { type: "nope" } }, { part: { name: "x", topic: "" } }]) expect(() => site(wrong), JSON.stringify(wrong)).toThrow("config.json, mains");
+  });
+  it("adds up months without making up what is not known", () => {
+    const days = [{ at: 1, all: 2, part: null }, { at: 2, all: null, part: null }, { at: 11, all: null, part: null }, { at: 12, all: 3, part: 1 }];
+    expect(byMonth(days, at => at - at % 10)).toEqual([{ at: 0, all: 2, part: null }, { at: 10, all: 3, part: 1 }]);
+  });
+  it("has a demo whose part is never more than the whole", async () => {
+    const { all, part } = makeSite(demoConfig as unknown as SiteConfig).mains!, end = Math.floor(Date.now() / 1000), [a, b] = await Promise.all([all, part!].map(m => m.source.energy(DAY, end)));
+    expect(b!.used).toBeLessThan(a!.used!);
   });
 });
 

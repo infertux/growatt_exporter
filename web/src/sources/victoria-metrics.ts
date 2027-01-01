@@ -28,7 +28,7 @@ export function queries({ driver, batteries, outVolts, fullAt, parallel, inverte
   const load = name(driver.metrics.loadPower), volts = driver.metrics.gridVolts, charge = driver.metrics.charge;
   /* A reader sometimes hangs and repeats its last reading, for 84 hours once. A load above
      zero that does not move at all for an hour is not real. */
-  const stuck = (span: number) => `(sum(changes(${load}[${span}s])) == 0 and sum(max_over_time(${load}[${span}s])) > 0)`;
+  const stuck = (span: number) => driver.steady && driver.heartbeat ? `(sum(increase(${pick(driver.heartbeat)}[10m])) == 0)` : `(sum(changes(${load}[${span}s])) == 0 and sum(max_over_time(${load}[${span}s])) > 0)`;
   const all = (parts: [string, string][]) => `union(${parts.map(([id, q]) => `label_set(${q}, "r", "${id}")`).join(", ")})`;
   /* Leaves out the packs of other inverters, rather than keeping its own: so a store that does not say
      which is whose yet still shows them. */
