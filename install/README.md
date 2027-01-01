@@ -112,7 +112,7 @@ pct enter 120
 - **A cable that was unplugged:** `pct reboot 120`. Proxmox does not start a container whose cable is missing; `pct set 120 --delete dev0` lets it start without.
 - **A VM that takes the cable:** one with a USB device set by vendor and product ID can take it first. Set that device by its port instead.
 
-[eduuh/homelab](https://github.com/eduuh/homelab/blob/main/network/deploy-inverter-lxc.sh) does this with a script run from another computer. It also installs an MQTT broker, and gives cables back to the container by itself when they are plugged in again.
+[proxmox](../proxmox/README.md) does this for the readers with a script run from another computer. It also installs an MQTT broker, and gives cables back to the container by itself when they are plugged in again.
 
 ## Kubernetes
 

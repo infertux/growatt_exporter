@@ -1,0 +1,25 @@
+# In the container. Installed by deploy.sh.
+[Unit]
+Description=Each SRNE battery to Prometheus, read only
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/battery-reader.env
+ExecStart=/usr/bin/python3 -I /opt/battery_reader.py --metrics-port ${METRICS_PORT} $CABLES
+Restart=always
+RestartSec=5
+DynamicUser=yes
+SupplementaryGroups=dialout
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+# The broker and the inverter share this container's 128 MB and come first.
+MemoryMax=40M
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target

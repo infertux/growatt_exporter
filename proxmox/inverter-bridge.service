@@ -1,0 +1,26 @@
+# In the container. Installed by deploy.sh, once for each inverter in
+# solar.toml: inverter-bridge, inverter-bridge-2, ... %p is that name.
+[Unit]
+Description=Inverter to Prometheus and MQTT, and its everyday settings back
+Wants=network-online.target
+After=network-online.target mosquitto.service
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/%p.env
+# $MODE without braces: several arguments, --make, MQTT and control.
+ExecStart=/usr/bin/python3 -I /opt/inverter_bridge.py $MODE --port ${PORT} --number ${NUMBER} --capacity ${CAPACITY} --metrics-port ${METRICS_PORT} --broker ${BROKER} --broker-port ${BROKER_PORT} --user ${MQTT_USER} --prefix ${PREFIX} --discovery ${DISCOVERY}
+LoadCredential=mqtt:/etc/inverter-bridge.pass
+Restart=always
+RestartSec=5
+DynamicUser=yes
+SupplementaryGroups=dialout
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target
