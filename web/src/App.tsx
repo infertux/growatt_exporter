@@ -6,10 +6,13 @@ import { HereContext, REFRESH, type Live } from "./core/system";
 import type { Supply } from "./pages/Mains";
 import { Overview } from "./pages/Overview";
 import { pages as every } from "./pages";
+import { AllAutomations } from "./pages/Automations";
 import { AllSettings, changeable } from "./pages/Settings";
 
 /* The address after the #: a page, or a system and a page, as in #workshop/totals. With several
-   inverters, #all shows them together, and that is where the site opens; #all/settings has the settings of every one. */
+   inverters, #all shows them together, and that is where the site opens; #all/settings has the settings of every one,
+   and #all/automations the automations. */
+const SHARED = ["settings", "automations"];
 function useAddress(site: Site, pages: typeof every) {
   const read = () => {
     const parts = location.hash.slice(1).split("/"), system = site.systems.find(s => s.config.id === parts[0]), page = pages.find(p => p.id === parts[system ? 1 : 0])?.id;
@@ -18,7 +21,7 @@ function useAddress(site: Site, pages: typeof every) {
   };
   const [address, setAddress] = useState(read);
   useEffect(() => { const go = () => setAddress(read()); addEventListener("hashchange", go); return () => removeEventListener("hashchange", go); }, []);
-  const go = (system: System | null, page: string) => { location.hash = !system ? page === "settings" ? "all/settings" : "all" : system === site.systems[0] ? page : `${system.config.id}/${page}`; };
+  const go = (system: System | null, page: string) => { location.hash = !system ? SHARED.includes(page) ? `all/${page}` : "all" : system === site.systems[0] ? page : `${system.config.id}/${page}`; };
   return { ...address, go };
 }
 
@@ -26,7 +29,8 @@ export function App({ site }: { site: Site }) {
   const chosen = useMemo(() => site.config.pages ? site.config.pages.flatMap(id => every.find(p => p.id === id) ?? []) : every, [site]);
   const { system, page, go } = useAddress(site, chosen);
   const canChange = chosen.some(p => p.id === "settings") && site.systems.some(s => changeable(site, s));
-  if (!system) return <All site={site} settings={page === "settings" && canChange} menu={canChange} go={go} first={chosen[0]!.id} />;
+  const tabs = SHARED.filter(id => id === "settings" ? canChange : chosen.some(p => p.id === id));
+  if (!system) return <All site={site} page={tabs.find(t => t === page)} tabs={tabs} go={go} first={chosen[0]!.id} />;
   return <Shell key={system.config.id} site={site} system={system} pages={chosen.filter(p => p.shown?.(system, site) ?? true)} wanted={page} go={go} />;
 }
 
@@ -54,7 +58,7 @@ function useTab(title: string, badge: string, bad: boolean) {
   }, [title, badge, bad]);
 }
 
-function All({ site, settings, menu, go, first }: { site: Site; /** Show the settings, not the readings. */ settings: boolean; menu: boolean; go(system: System | null, page: string): void; first: string }) {
+function All({ site, page, tabs, go, first }: { site: Site; /** One of SHARED. Left out: the overview. */ page?: string; tabs: string[]; go(system: System | null, page: string): void; first: string }) {
   const { systems } = site, [lives, setLives] = useState<(Live | null)[] | null>(null), [supply, setSupply] = useState<Supply | null>(null);
   // Each by itself: a store that does not answer must not hide the other inverters.
   const ask = (s: System | null) => s && readLive(s).catch(error => { console.error(error); return null; });
@@ -67,11 +71,11 @@ function All({ site, settings, menu, go, first }: { site: Site; /** Show the set
   const main = supply?.all, out = main?.state && !main.latest.stopped ? !main.state.gridUp : lives?.some(l => l?.state && !l.state.gridUp) ?? false;
   useTab(site.config.title, silent ? `${silent} not reporting` : out ? "Grid out" : "", silent > 0 || out);
   return <div className="wrap">
-    <Header site={site} system={null} open={x => go(x, settings ? "settings" : first)} demo={systems.every(s => s.demo)} tone={!lives ? "" : silent ? "old" : "live"}
+    <Header site={site} system={null} open={x => go(x, page ?? first)} demo={systems.every(s => s.demo)} tone={!lives ? "" : silent ? "old" : "live"}
       status={!lives ? "Loading" : silent ? `${silent} of ${systems.length} not reporting` : `${systems.length} live`}>
-      {menu && <nav aria-label="Pages">{[["Overview", first], ["Settings", "settings"]].map(([title, page]) => <button key={title} aria-current={(title === "Settings") === settings ? "page" : undefined} onClick={() => go(null, page!)}>{title}</button>)}</nav>}
+      {tabs.length > 0 && <nav aria-label="Pages">{[undefined, ...tabs].map(id => <button key={id ?? ""} aria-current={id === page ? "page" : undefined} onClick={() => go(null, id ?? first)}>{id ? every.find(p => p.id === id)!.title : "Overview"}</button>)}</nav>}
     </Header>
-    <main id="main" tabIndex={-1} aria-label={settings ? "Settings of all inverters" : "All inverters"}>{settings ? <AllSettings site={site} lives={lives} /> : <Overview site={site} lives={lives} supply={supply} />}</main>
+    <main id="main" tabIndex={-1} aria-label={page ? `${every.find(p => p.id === page)!.title}, all inverters` : "All inverters"}>{page === "settings" ? <AllSettings site={site} lives={lives} /> : page === "automations" ? <AllAutomations site={site} /> : <Overview site={site} lives={lives} supply={supply} />}</main>
   </div>;
 }
 
@@ -87,8 +91,10 @@ function Shell({ site, system, pages, wanted, go }: { site: Site; system: System
   useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : `${s.charge}%`}${gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
     failed || !!live && (stopped || !gridUp));
 
+  // On a phone not every tab fits.
+  useEffect(() => { document.querySelector("nav [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [page]);
   const View = page.View;
-  return <HereContext value={{ site: site.config, clock: site.clock, system, live, fail }}>
+  return <HereContext value={{ site: site.config, clock: site.clock, system, mains: site.mains, live, fail }}>
     <div className="wrap">
       <Header site={site} system={system} open={x => go(x, page.id)} demo={system.demo} tone={!live && !failed ? "" : failed || stopped ? "old" : "live"}
         status={failed ? "Cannot reach the readings" : !live ? "Loading" : stopped ? "Readings have stopped" : `Live, ${ago(live.latest.age ?? 0)}`}>

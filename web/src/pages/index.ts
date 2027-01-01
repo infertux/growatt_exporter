@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { Site, System } from "../core";
+import { Automations } from "./Automations";
 import { Batteries } from "./Batteries";
 import { Charts } from "./Charts";
 import { Inverter } from "./Inverter";
@@ -24,4 +25,5 @@ export const pages: Page[] = [
   { id: "batteries", title: "Batteries", View: Batteries, shown: s => s.batteries != null },
   { id: "inverter", title: "Inverter", View: Inverter },
   { id: "settings", title: "Settings", View: Settings, shown: (system, site) => changeable(site, system) },
+  { id: "automations", title: "Automations", View: Automations },
 ];
