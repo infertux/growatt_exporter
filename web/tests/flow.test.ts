@@ -1,5 +1,7 @@
 import { describe as group, expect, it } from "vitest";
-import { EXAMPLES, actText, isCheck, question, readFlows, replay, say, steps, swap, timeValues, walk, type Check, type Flow, type Values } from "../src/core/flow";
+import { EXAMPLES, actText, automate, isCheck, question, readFlows, replay, say, steps, swap, timeValues, walk, type Check, type Flow, type Values } from "../src/core/flow";
+import { prepared, understand } from "../src/core/automations";
+import type { System } from "../src/core/config";
 import { makeClock } from "../src/core/time";
 
 const flow = (wait = 0): Flow => ({ id: "x", name: "x", scope: "each", wait, root: { id: "q", ask: "charge", op: "below", value: 30,
@@ -50,5 +52,21 @@ group("a flow", () => {
     expect(timeValues(clock, noon, [-1.29, 36.82])).toEqual({ hour: 12.5, daylight: 1 });
     expect(timeValues(clock, noon + 9 * 3600, [-1.29, 36.82])).toEqual({ hour: 21.5, daylight: 0 });
     expect(timeValues(clock, noon)).toEqual({ hour: 12.5 });
+  });
+});
+group("the server's automations", () => {
+  const systems = [{ config: { id: "house", inverter: 1 } }, { config: { id: "srne", inverter: 2 } }] as System[], kept = (scope: unknown) => ({ version: 3, log: [], flows: [{ ...flow(), on: true, scope }] });
+  it("go by the inverter's number there and by its name here", () => {
+    for (const [there, here] of [["each", "each"], [2, "srne"], [7, "#7"]] as const) {
+      const found = understand(kept(there), systems)!;
+      expect(found.flows[0]!.scope).toBe(here);
+      expect(prepared(found.flows, systems)).toEqual(kept(there).flows);
+    }
+  });
+  it("are none when the service has none, or sends something else", () => expect([understand(undefined, systems), understand({ version: 1, flows: [{}] }, systems)]).toEqual([null, null]));
+  it("begin as the setting is now, and turned off", () => {
+    const f = automate("output_source_priority", "Utility first", "srne", 40);
+    expect(f.on).toBe(false);
+    for (const charge of [20, 80]) expect(walk(f.root, { charge }).end).toMatchObject({ do: "set", to: "Utility first" });
   });
 });

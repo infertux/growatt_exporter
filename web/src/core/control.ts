@@ -55,7 +55,7 @@ export const plain = (reason: string) => Object.entries(LABELS).reduce((text, [n
 
 export class SignedOut extends Error {}
 
-async function ask(url: string, init?: RequestInit) {
+export async function ask(url: string, init?: RequestInit) {
   const r = await fetch(url, { cache: "no-store", ...init });
   if (r.status === 401) throw new SignedOut("Sign in first.");
   const body = await r.json().catch(() => null) as Record<string, unknown> | null;
