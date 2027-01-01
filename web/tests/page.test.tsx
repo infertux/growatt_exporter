@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { makeSite } from "../src/core/config";
 import type { SiteConfig } from "../src/core/types";
+import demoConfig from "../public/config.json";
 
 const config = (more: Partial<SiteConfig> = {}): SiteConfig => ({
   title: "Solar", timeZone: "Africa/Nairobi",
@@ -214,4 +215,16 @@ it("asks what the meter shows first, and says when nothing is counted", async ()
 it("has no grid tokens where the service does not count them", async () => {
   await show("#all", config(grid));
   expect(text()).not.toContain("Grid tokens");
+});
+
+it("says what solar to expect, and nothing of it when there are too few readings", async () => {
+  await show("#house", demoConfig as unknown as SiteConfig);
+  expect(text()).toContain("Solar today and tomorrow");
+  expect(text()).toMatch(/Solar still to come today\d/);
+  expect(text()).toMatch(/Solar expected tomorrow\d/);
+  act(() => root.unmount());
+  start();
+  await show("#house");
+  expect(text()).toContain("Most solar today");
+  expect(text()).not.toMatch(/Solar today and tomorrow|expected tomorrow/);
 });

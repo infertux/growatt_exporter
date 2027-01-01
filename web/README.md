@@ -116,6 +116,12 @@ Without it, as in the demo, they are examples in the browser that change nothing
 `{"automations": {"version", "flows"}}`. There a flow's `scope` is `"each"` or the inverter's number. A flow names readings
 and settings, never a make. When a reading it needs is missing or old, it does nothing.
 
+### Solar still to come
+
+The Now page says how much solar to expect for the rest of today and for tomorrow. It works this out in `src/core/predict.ts` from what the panels made at each time of day on the last 14 days, and for today also from how today has gone so far. It needs three whole days of readings, no forecast service, and asks nobody outside the site.
+
+It does not know the weather, so a sudden change in it is a surprise. It expects what the panels were *used* for: when the battery is often full by noon, the sun that was then turned away is not counted. Where Solar Assistant gives a weather forecast, "Solar still to come today" uses that instead.
+
 ### The main grid
 
 An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.
