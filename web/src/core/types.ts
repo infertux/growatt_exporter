@@ -15,6 +15,7 @@ export type CoreReading =
   | "gridVolts"        // V; how a power cut is seen
   | "batteryPower"     // W, above zero while charging
   | "charge"           // % the battery is full
+  | "chargeTenths"     // the same with a decimal, when it is known
   | "outputVolts"      // V on the inverter's output
   | "temperature"      // °C of the inverter
   | "capacity"         // kWh the battery holds

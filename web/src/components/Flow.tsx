@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { IDLE, W, useHere, type Colour, type State } from "../core";
+import { IDLE, W, chargeOf, useHere, type Colour, type State } from "../core";
 import { ICONS } from "./icons";
 import { css } from "./ui";
 
@@ -31,7 +31,7 @@ export function Flow({ state: s, noInput = false }: { state: State | null; noInp
   const power: Record<Node, number> = { solar: s.solar, grid: s.grid, house: s.load, battery: Math.abs(s.battery) }, charging = s.battery > 0;
   const nodes = (Object.keys(NODES) as Node[]).filter(n => has[n]), on = nodes.filter(n => power[n] > IDLE);
   const grid = noInput ? "No input" : !s.gridUp ? "Out" : metrics.gridPower ? W(s.grid) : "On", doing = s.battery > IDLE ? "charging" : s.battery < -IDLE ? "in use" : "resting";
-  const said = [has.solar && `Solar ${W(s.solar)}`, has.grid && `Grid ${grid}`, `Load ${W(s.load)}`, s.charge != null && `Battery ${s.charge}%, ${doing}, ${W(Math.abs(s.battery))}`].filter(Boolean).join(". ");
+  const said = [has.solar && `Solar ${W(s.solar)}`, has.grid && `Grid ${grid}`, `Load ${W(s.load)}`, s.charge != null && `Battery ${chargeOf(s)}, ${doing}, ${W(Math.abs(s.battery))}`].filter(Boolean).join(". ");
   return <svg className="flow" viewBox="0 0 440 336" role="img" aria-label={`Where power is flowing. ${said}.`}>
     {nodes.map(n => <Wire key={n} d={n === "battery" && charging ? CHARGING : NODES[n].wire} power={power[n]} colour={n} arrow={n === "battery" && charging ? [220, 232, 0] : NODES[n].arrow} />)}
     <rect x="194" y="152" width="52" height="52" rx="11" fill="var(--panel)" stroke="var(--axis)" strokeWidth="2" /><path className="icon" d="M208 184c4-14 8-14 12-6s8 8 12-6" />
@@ -46,7 +46,7 @@ export function Flow({ state: s, noInput = false }: { state: State | null; noInp
     <Label x={378} y={234} name="Load">{W(s.load)}</Label>
     {s.charge != null && <>
       <Label x={264} y={290} name={`Battery, ${doing}`} anchor="start">{W(Math.abs(s.battery))}</Label>
-      <Label x={176} y={290} name="Charge" anchor="end">{s.charge}%</Label>
+      <Label x={176} y={290} name="Charge" anchor="end">{chargeOf(s)}</Label>
     </>}
   </svg>;
 }

@@ -3,7 +3,7 @@ import { makeSite } from "../src/core/config";
 import { hintOf, labelOf, plain, shown, usable, warning } from "../src/core/control";
 import { withMain } from "../src/core/live";
 import type { Live } from "../src/core/system";
-import { fill, holes } from "../src/core/format";
+import { chargeOf, fill, holes } from "../src/core/format";
 import { describeHouse } from "../src/core/house";
 import { describe, levelsOf, toState } from "../src/core/state";
 import { DAY, makeClock, nights } from "../src/core/time";
@@ -157,6 +157,13 @@ group("config", () => {
     const two = (a: object, b: object) => makeSite({ ...good, systems: [a, b].map((source, i) => ({ id: `s${i}`, name: "", driver: i ? "srne" : "growatt-spf", source: { type: "victoria-metrics", ...source } })) });
     expect(() => two({}, {})).toThrow('reads the same series as "s0"');
     expect(two({ match: { site: "" } }, { match: { site: "b" } }).systems).toHaveLength(2);
+  });
+});
+
+group("the charge", () => {
+  it("has a decimal only when that is known", () => {
+    const say = (r: Readings) => chargeOf(toState({ charge: 24, ...r }, null, 50));
+    expect([say({}), say({ chargeTenths: 24.8 }), say({ chargeTenths: 24 })]).toEqual(["24%", "24.8%", "24.0%"]);
   });
 });
 

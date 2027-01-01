@@ -8,6 +8,7 @@ export const srne: InverterDriver = {
   id: "srne",
   name: "SRNE",
   ...solarAssistant,
+  metrics: { ...solarAssistant.metrics, chargeTenths: "solar_state_of_charge_estimate" },
   readings: [
     ["Load", "{loadPower|W|0} ({loadPercent|%|0})"],
     ["Apparent load", "{loadApparent|VA|0}"],

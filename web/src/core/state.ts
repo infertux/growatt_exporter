@@ -9,7 +9,7 @@ export function toState(readings: Readings, steady: number | null, outVolts: num
     solar: readings.solarPower ?? 0, load: readings.loadPower ?? 0, grid: readings.gridPower ?? 0,
     // Fall back to this instant when the average points the other way, as just after the battery turns round.
     battery, rate: steady != null && Math.abs(steady) > IDLE && steady * battery > 0 ? steady : battery,
-    charge: readings.charge ?? null,
+    charge: readings.chargeTenths ?? readings.charge ?? null,
     gridVolts: volts, gridUp: volts == null || volts > outVolts, outputVolts: readings.outputVolts ?? null, readings,
   };
 }

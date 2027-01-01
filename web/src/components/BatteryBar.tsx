@@ -1,4 +1,4 @@
-import { HM, IDLE, hours, now, percent, useHere } from "../core";
+import { HM, IDLE, chargeOf, hours, now, useHere } from "../core";
 import type { Live } from "../core/system";
 import { useSwitches } from "../core/switches";
 import { Toggle } from "./Legend";
@@ -12,7 +12,7 @@ export function BatteryBar() {
   const about = next && Math.round((t + next.hours * 3600) / 900) * 900;   // no better than a quarter of an hour
   return <section className="panel" id="hero">
     <div className="heading">
-      <div>{s && <><b>{charge}%</b><small>{charge >= 99 ? "Full" : s.battery > IDLE ? "Charging" : s.battery < -IDLE ? "In use" : "Resting"}</small></>}</div>
+      <div>{s && <><b>{chargeOf(s)}</b><small>{charge >= 99 ? "Full" : s.battery > IDLE ? "Charging" : s.battery < -IDLE ? "In use" : "Resting"}</small></>}</div>
       <div id="h-next">{next && about && <><b title="At the rate of the last 15 minutes">{clock.format(about, clock.midnight(about) === clock.midnight(t) ? HM : { weekday: "short", ...HM })}</b><small>{next.what} in about {hours(next.hours)}</small></>}</div>
     </div>
     <div className="bar">
@@ -28,6 +28,6 @@ export function BatteryBar() {
 /** The same, small: for a card. The marks are where the inverter changes over. */
 export function ChargeBar({ live: { state, levels } }: { live: Live }) {
   if (state?.charge == null) return null;
-  return <div className="charge"><div className="bar" role="img" aria-label={`Battery ${percent(state.charge)}. ${levels.map(l => `${l.name} at ${l.at}%.`).join(" ")}`}><b style={{ width: `${state.charge}%` }} />
-    {levels.map(l => <span key={l.name} title={`${l.name} at ${l.at}%`} style={{ left: `${l.at}%`, ...tint(l.colour) }} />)}</div><b>{percent(state.charge)}</b></div>;
+  return <div className="charge"><div className="bar" role="img" aria-label={`Battery ${chargeOf(state)}. ${levels.map(l => `${l.name} at ${l.at}%.`).join(" ")}`}><b style={{ width: `${state.charge}%` }} />
+    {levels.map(l => <span key={l.name} title={`${l.name} at ${l.at}%`} style={{ left: `${l.at}%`, ...tint(l.colour) }} />)}</div><b>{chargeOf(state)}</b></div>;
 }
