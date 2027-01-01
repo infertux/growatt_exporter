@@ -104,7 +104,7 @@ The system needs its `inverter` number. An example for our reader over MQTT is [
 
 ## Several inverters
 
-Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: their power added up, a card for each, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The header has a button for each one's own pages, with the names you gave them.
+Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: their power added up, a card for each, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The menu next to the title opens each one's own pages, with the names you gave them.
 
 Inverters that publish to one broker as `inverter_1`, `inverter_2` and so on, as our reader does, are told apart by `inverter`. Its batteries and totals go with it:
 

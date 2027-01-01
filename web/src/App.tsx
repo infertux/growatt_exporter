@@ -28,9 +28,12 @@ export function App({ site }: { site: Site }) {
 
 function Header({ site, system, open, demo, status, tone, children }: { site: Site; system: System | null; open(system: System | null): void; demo: boolean; status: string; tone: "" | "old" | "live"; children?: ReactNode }) {
   return <header>
-    <div className="brand">{site.config.title}</div>
+    <div className="brand">{site.config.title}
+      {site.systems.length > 1 && <select aria-label="Inverter" value={system?.config.id ?? "all"} onChange={e => open(site.systems.find(x => x.config.id === e.target.value) ?? null)}>
+        <option value="all">All inverters</option>{site.systems.map(x => <option key={x.config.id} value={x.config.id}>{x.config.name}</option>)}
+      </select>}
+    </div>
     {children}
-    {site.systems.length > 1 && <nav className="systems" aria-label="Inverters">{[null, ...site.systems].map(x => <button key={x?.config.id ?? "all"} aria-pressed={x === system} onClick={() => open(x)}>{x?.config.name ?? "All"}</button>)}</nav>}
     {demo && <span className="demo">Demo, not real readings</span>}
     <div id="fresh" role="status" className={tone}>{status}</div>
   </header>;
