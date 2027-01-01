@@ -29,7 +29,7 @@ export function Batteries() {
     return { span, amps: await read("amps"), charge: await read("charge") };
   }, [ids]);
   if (!packs) return null;
-  if (!packs.length) return <p className="note" style={{ marginTop: 20 }}>No readings from the batteries. They come from the batteries' own electronics, not from the inverter.</p>;
+  if (!packs.length) return <p className="note" style={{ marginTop: 20 }}>No readings from the batteries.</p>;
 
   const up = packs.filter(p => p.up), rows = COMPARE.map((c, i) => {
     const values = up.flatMap(p => sides?.packs[p.id]?.[c.pack] ?? []), total = values.reduce((a, b) => a + b, 0);
@@ -37,8 +37,8 @@ export function Batteries() {
     return { ...c, mine, theirs, gap: apart, off: apart == null || !c.apart ? null : apart > c.apart(theirs!) };
   });
   const off = rows.filter(r => r.off).map(r => r.name.toLowerCase()), amount = (v: number | null, c: (typeof COMPARE)[number]) => v == null ? "–" : Math.abs(v).toFixed(c.digits) + c.unit, show = (v: number | null, c: (typeof COMPARE)[number]) => v != null && c.sum ? wayOf(v, amount(v, c)) : amount(v, c);
-  const verdict = up.length < packs.length ? "A battery is missing, so the two sides cannot be compared." : rows.some(r => r.gap == null) ? "One side has no readings, so they cannot be compared."
-    : off.length ? `They disagree on ${off.join(" and ")}. After a change in load that passes; if it stays, one of the two is wrong or something else is connected to the batteries.` : "They agree.";
+  const verdict = up.length < packs.length ? "Cannot compare: a battery is missing." : rows.some(r => r.gap == null) ? "Cannot compare: one side has no readings."
+    : off.length ? `They disagree on ${off.join(" and ")}. Normal just after a load change. If it stays, one is wrong, or something else uses the batteries.` : "";
   const legend = packs.slice(0, COLOURS.length).map((p, i) => [`Battery ${p.id}`, colourOf(i), ...i ? ["dash"] : []] as [string, Colour, "dash"?]);
   const span = day?.span ?? lastDay();
   return <div className="stack" style={{ marginTop: 20 }}>
@@ -46,7 +46,7 @@ export function Batteries() {
     <Panel title="Batteries together, against the inverter">
       <div className="scroll" role="region" tabIndex={0} aria-label="Batteries against the inverter"><table><thead><tr><th>Last 5 minutes</th><th>Batteries</th><th>Inverter</th><th>Apart</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{show(r.mine, r)}</td><td>{show(r.theirs, r)}</td><td>{r.off != null && <Chip colour={r.off ? "bad" : "good"}>{r.off ? "✕" : "✓"}</Chip>}{amount(r.gap, r)}</td></tr>)}</tbody></table></div>
-      <p className="note">{sides && verdict}</p>
+      {sides && verdict && <p className="note">{verdict}</p>}
     </Panel>
     <div className="grid two">
       <Panel title={`Current, ${way.toLowerCase()}`} side={<Legend name="packs" entries={legend} />}><Choices names={Object.keys(WAY) as Way[]} value={way} onChange={n => setWay(n)} />

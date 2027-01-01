@@ -18,7 +18,7 @@ function Change({ control, inverter, note, title, id, children }: { control: Con
   useEvery(30, () => { if (!busy) void load(); }, []);
 
   if (found === undefined) return <Panel title={title}>{children}<p className="note">Loading</p></Panel>;
-  const off = !found ? "Settings cannot be changed right now: the service that does it does not answer, or not for this inverter." : !found.online ? "Settings cannot be changed while the inverter is not being read." : "";
+  const off = !found ? "Settings cannot be changed right now: no answer from the service." : !found.online ? "Settings cannot be changed while the inverter is not being read." : "";
   return <Panel title={title} side={user === false && !off ? <a href={control.signIn + encodeURIComponent(location.href)}>Sign in to change</a> : undefined}>
     {children}
     {off ? <p className="note">{off}</p> : <div className="controls">{found!.settings.map(s =>

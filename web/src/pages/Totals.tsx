@@ -67,12 +67,12 @@ export function Totals() {
         series={days && [{ name: "Highest load", colour: "house", points: days.flatMap(d => d.values.peak == null ? [] : [[d.end, d.values.peak]]) }]} /></Panel>
       {battery && <Panel title="When the battery got full each day"><LineChart t0={since} t1={last} step={DAY} height={190} format={hour} lo={lo} hi={hi} dots count={(hi - lo) / (hi - lo > 14 ? 5 : 2)}
         series={days && [{ name: "Got full", colour: "battery", points: dots }]} bands={wrongClock.map(([from, to]) => ({ name: "Wrong clock", from, to, colour: "ink-2", opacity: .12 }))} />
-        <p className="note">Full is {fullAt}% or more.{wrongClock.length > 0 && " In the shaded part the clock was wrong, so there are no times; the table marks its full days Yes."}</p></Panel>}
+        <p className="note">Full is {fullAt}% or more.{wrongClock.length > 0 && " Shaded: the clock was wrong, so no times."}</p></Panel>}
       <Panel><div className="scroll" role="region" tabIndex={0} aria-label="Totals table"><table>
         <thead><tr><th>{by === "Months" ? "Month" : "Day"}</th>{supply.map(k => <th key={k}>{HEAD[k]}</th>)}{freed && <th>Without grid</th>}{through.map(k => <th key={k}>{HEAD[k]}</th>)}{battery && <th>Battery full</th>}<th>Highest load</th></tr></thead>
         <tbody>{rows?.toReversed().map(r => <tr key={r.at}><td>{r.long}</td>{supply.map(k => <td key={k}>{kwh(r.values[k])}</td>)}{freed && <td>{without(r.values)}</td>}{through.map(k => <td key={k}>{kwh(r.values[k])}</td>)}
           {battery && <td>{full(r)}</td>}<td>{r.values.peak == null ? "–" : W(r.values.peak)}</td></tr>)}</tbody>
-      </table></div><p className="note">{freed && "Without grid is the share of the power used that did not have to come from the grid. "}Days marked – have no usable readings. Months leave those days out. {config.totalsNote}</p></Panel>
+      </table></div><p className="note">– means no usable readings. {config.totalsNote}</p></Panel>
     </div>
   </>;
 }

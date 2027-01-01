@@ -28,7 +28,7 @@ export interface Next { hours: number; to: number; what: string }
 export interface Description { headline: string; why: string; idle: boolean; next: Next | null }
 
 export function describe(s: State, driver: InverterDriver, lowVolts: number): Description {
-  const { offAt, toGridAt, backAt, capacity } = s.readings;
+  const { offAt, toGridAt, capacity } = s.readings;
   const from = [s.solar > IDLE && "solar", s.battery < -IDLE && "battery", s.grid > IDLE && "grid"].filter(Boolean) as string[];
   // Load with no supply: the driver does not report where it comes from.
   const idle = !from.length && s.load <= IDLE;
@@ -44,11 +44,10 @@ export function describe(s: State, driver: InverterDriver, lowVolts: number): De
 
   const why: string[] = [];
   if (!s.gridUp) why.push("The grid is out.");
-  if (s.gridUp && s.grid > IDLE && s.charge != null && backAt != null && s.charge < backAt) why.push(`The house can go back to the battery at ${backAt}%.`);
   why.push(...driver.notes?.(s) ?? []);
   // No load at all on a live output is not an idle house: the fridge never stops.
   if (idle && s.outputVolts != null) why.push(s.outputVolts > 50
-    ? `Its output is on at ${Math.round(s.outputVolts)} V but carries no load, so the house is switched off at the inverter or fed past it, as by a bypass or changeover switch. Solar and battery go unused until it is back.`
+    ? `Its output is on at ${Math.round(s.outputVolts)} V but carries no load: the house is switched off at the inverter, or bypasses it.`
     : "Its output is off.");
   if (s.gridUp && s.gridVolts != null && s.gridVolts < lowVolts) why.push(`Grid voltage is low, ${Math.round(s.gridVolts)} V.`);
   return { headline, why: why.join(" "), idle, next };

@@ -114,30 +114,30 @@ function Flows({ systems, site, clock, mains, shelf: { flows, keep, server } }: 
 
   return <>
     <h1>Automations</h1>
-    <p className="says">{server ? "What the inverters do by themselves. One that is on changes the real inverter, day and night, also when this page is closed."
-      : <>Decisions on your real readings. <b className="trial">Trial only</b> They show what they would do, and nothing is sent to an inverter or a phone.</>}</p>
+    <p className="says">{server ? "One that is on changes the real inverter, even with this page closed."
+      : <><b className="trial">Trial only</b> Nothing is sent to an inverter or a phone.</>}</p>
     <div className="picks" role="group" aria-label="Automations">
       {mine.map(f => <button key={f.id} aria-pressed={f.id === flow?.id} onClick={() => open(f.id)}>{f.name}<small>{server && <b className={f.on ? "state on" : "state"}>{f.on ? "On" : "Off"}</b>}{f.scope === "each" ? "Every inverter" : systems.find(s => s.config.id === f.scope)?.config.name}</small></button>)}
       <button className="new" onClick={add}>+ New automation</button>
     </div>
     {server && (server.changed || server.said || server.user === false) && <div className="save" role="status">
-      <span className={server.said?.bad ? "bad" : ""}>{server.busy ? "Saving" : server.said?.text ?? (server.changed ? "You have changes that are not saved. The server still runs the old ones." : "Sign in to change these.")}</span>
+      <span className={server.said?.bad ? "bad" : ""}>{server.busy ? "Saving" : server.said?.text ?? (server.changed ? "Not saved. The old ones still run." : "Sign in to change these.")}</span>
       {server.user === false ? <a href={server.signIn}>Sign in</a> : server.changed && !server.busy && <button className="main" onClick={() => server.save(flows)}>Save</button>}
       {server.changed && !server.busy && <button onClick={server.drop}>Undo changes</button>}
     </div>}
-    {!flow ? <Panel><p className="note" style={{ margin: 0 }}>No automations here yet. Start with a new one.</p></Panel> : <div className="stack">
+    {!flow ? <Panel><p className="note" style={{ margin: 0 }}>No automations yet.</p></Panel> : <div className="stack">
       <Panel className="canvas" title={<input className="title" aria-label="Name" value={flow.name} onChange={e => change({ name: e.target.value })} />}
         side={<div className="who">{travellers.map(t => <Outcome key={t.name} name={t.name} colour={t.colour} end={walk(flow.root, t.values).end} loading={at == null && !live} />)}</div>}>
         {server && <div className="power"><b className={flow.on ? "state on" : "state"}>{flow.on ? "On" : "Off"}</b>
           {sure ? <div role="alertdialog" aria-label="Turn it on?"><p>It will act on {moving.map(m => m.system.config.name).join(" and ")} by itself from now on. {warnings.join(" ")}</p><button className="main" autoFocus onClick={() => turn(true)}>Yes, turn it on</button><button onClick={() => setSure(false)}>Cancel</button></div>
-            : <><span>{flow.on ? "The server is running it." : "It does nothing until you turn it on."}</span><button className={flow.on ? "" : "main"} disabled={!server.user || server.busy} onClick={() => flow.on ? turn(false) : setSure(true)}>{flow.on ? "Turn off" : "Turn on"}</button></>}</div>}
+            : <button className={flow.on ? "" : "main"} disabled={!server.user || server.busy} onClick={() => flow.on ? turn(false) : setSure(true)}>{flow.on ? "Turn off" : "Turn on"}</button>}</div>}
         <Decision root={flow.root} travellers={at == null && !live ? [] : travellers} chosen={chosen} choose={id => choose(chosen === id ? null : id)} />
       </Panel>
       {step ? <div ref={editor}><Edit key={step.id} step={step} flow={flow} signals={known(site, mains)} done={() => choose(null)} save={(next, then) => { change({ root: swap(flow.root, step.id, () => next) }); if (then !== undefined) choose(then); }} /></div> :
         <Panel className="options">
-          <label>For <select value={flow.scope} onChange={e => change({ scope: e.target.value })}><option value="each">Every inverter, each by itself</option>{systems.map(s => <option key={s.config.id} value={s.config.id}>{s.config.name} only</option>)}</select></label>
-          <label>Once the answer has held for <input type="number" min={0} max={240} step={5} value={flow.wait} onChange={e => change({ wait: Math.min(240, Math.max(0, +e.target.value || 0)) })} /> minutes</label>
-          <span className="hint">Choose a box above to change it.</span>
+          <label>For <select value={flow.scope} onChange={e => change({ scope: e.target.value })}><option value="each">Each inverter by itself</option>{systems.map(s => <option key={s.config.id} value={s.config.id}>{s.config.name} only</option>)}</select></label>
+          <label>After it holds for <input type="number" min={0} max={240} step={5} value={flow.wait} onChange={e => change({ wait: Math.min(240, Math.max(0, +e.target.value || 0)) })} /> minutes</label>
+          <span className="hint">Choose a box to change it.</span>
           <span className="tools"><button onClick={() => { const copy = { ...flow, on: false, id: fresh(), name: `${flow.name}, copy` }; keep([...flows, copy]); open(copy.id); }}>Copy</button><button onClick={() => { keep(flows.filter(f => f.id !== flow.id)); open(""); }}>Remove</button></span>
         </Panel>}
       {server && <Panel title="What they did">{server.log.length === 0 ? <p className="note" style={{ margin: 0 }}>Nothing yet.</p> : <ol className="happened did">{server.log.slice(0, 12).map((d, i) => <li key={i}>
@@ -145,7 +145,6 @@ function Flows({ systems, site, clock, mains, shelf: { flows, keep, server } }: 
         <small>{d.ok ? d.flow : <em className="bad">Did not work. {d.error}</em>}</small></li>)}</ol>}</Panel>}
       <Panel title={server ? "Try it on the last 24 hours" : "The last 24 hours"} side={<div className="clock" aria-live={playing ? "off" : "polite"}>{at == null ? "Now" : clock.format(day![0]![at]!.at, { weekday: "short", ...HM })}</div>}>
         {!day || !past ? <p className="note">Loading</p> : <>
-          <p className="note" style={{ margin: "0 0 12px" }}>Drag to go back, and watch the decisions above change.</p>
           <div className="rewind">
             <button className="play" onClick={() => { if (!playing && at == null) setAt(0); play(!playing); }}>{playing ? "Pause" : "Play the day"}</button>
             <div className="tracks">
@@ -159,7 +158,7 @@ function Flows({ systems, site, clock, mains, shelf: { flows, keep, server } }: 
           <div className="key">{(["set", "alert", "nothing"] as const).map(d => <span key={d}><i className="dot" style={{ background: css(ACT_LOOK[d].colour) }} />{{ set: "Change a setting", alert: "Send an alert", nothing: "Do nothing" }[d]}</span>)}<span><i className="dot gap" />A reading was missing</span></div>
           <h3 style={{ marginTop: 18 }}>{happened.length ? `It would have acted ${happened.length === 1 ? "once" : `${happened.length} times`}` : past.every(p => p.ends.every(e => !e)) ? "Too few readings to say what it would have done" : "It would not have acted"}</h3>
           {happened.length > 0 && <ol className="happened">{happened.slice(-12).map((h, i) => <li key={i}><button onClick={() => jump(h.at)}><b>{time(h.at)}</b><i className="dot" style={{ background: css(h.colour) }} />{h.who}<span><Icon name={ACT_LOOK[h.act.do].icon} colour={ACT_LOOK[h.act.do].colour} />{actText(h.act)}</span></button></li>)}</ol>}
-          {happened.length > 12 && <p className="note">The latest 12 are shown.</p>}
+          {happened.length > 12 && <p className="note">Latest 12.</p>}
         </>}
       </Panel>
       {!server && <p className="note">Kept in this browser only. <button className="link" onClick={() => { keep(EXAMPLES); open(EXAMPLES[0]!.id); }}>Put the examples back</button></p>}

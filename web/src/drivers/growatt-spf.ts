@@ -41,6 +41,6 @@ export const growattSpf: InverterDriver = {
        flows: above the back-to-battery level only Utility first leaves the house on the grid. */
     const back = s.readings.backAt;
     return s.gridUp && s.charge != null && back != null && s.charge > back && s.battery > -IDLE && s.grid > IDLE && s.grid > s.load / 2
-      ? ["The grid is carrying the house although the battery is charged: the inverter is putting the grid first, as it can be set to for heavy loads."] : [];
+      ? ["The inverter is putting the grid first, although the battery is charged."] : [];
   },
 };
