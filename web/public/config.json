@@ -3,6 +3,7 @@
   "timeZone": "Africa/Nairobi",
   "place": [-1.29, 36.82],
   "tariff": { "symbol": "KSh", "perKwh": 28 },
+  "mains": { "name": "Main grid", "topic": "meters_mains", "source": { "type": "demo", "seed": 3 }, "part": { "name": "Cookers and showers", "topic": "meters_cookers" } },
   "systems": [
     { "id": "house", "name": "House", "driver": "growatt-spf", "source": { "type": "demo", "seed": 1 }, "batteries": "battery-pack" },
     { "id": "workshop", "name": "Workshop", "driver": "srne", "source": { "type": "demo", "seed": 2 } }

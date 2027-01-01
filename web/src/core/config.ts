@@ -1,9 +1,10 @@
 import { drivers } from "../drivers";
 import { batteryDrivers } from "../drivers/batteries";
+import { meter } from "../drivers/meter";
 import { numbered, renamed } from "../drivers/solar-assistant";
 import { sources } from "../sources";
 import { makeClock, now, type Clock } from "./time";
-import type { BatteryDriver, InverterDriver, SiteConfig, Source, SystemConfig } from "./types";
+import type { BatteryDriver, InverterDriver, MainsConfig, MeterConfig, SiteConfig, Source, SystemConfig } from "./types";
 
 /** One inverter, ready to use. */
 export interface System {
@@ -18,12 +19,25 @@ export interface System {
   /** Whether a day, given by its midnight, has wrong times. */
   wrongClock: [number, number][];
 }
-export interface Site { config: SiteConfig; clock: Clock; systems: System[] }
+export interface Site { config: SiteConfig; clock: Clock; systems: System[]; mains: { all: System; part: System | null } | null }
 
 function pick<T extends { id: string }>(list: T[], id: unknown, what: string, where: string): T {
   const found = list.find(x => x.id === id);
   if (!found) throw new Error(`${where}: there is no ${what} "${id}". There is: ${list.map(x => x.id).join(", ")}.`);
   return found;
+}
+
+/** A meter, in the shape of an inverter so that the same sources and charts can read it. */
+function makeMeter(clock: Clock, mains: MainsConfig, { name, topic }: MeterConfig, id: string): System {
+  const where = `config.json, mains "${name}"`;
+  if (!name || !/^[\w-]+$/.test(topic ?? "") || !/^[a-zA-Z_]\w*$/.test(mains.prefix ?? "solar_")) throw new Error(`${where}: it needs a name, a topic such as meters_mains, and if any a prefix such as solar_.`);
+  const driver = meter(topic, mains.prefix), gridVolts = mains.gridVolts ?? { out: 50, low: 200 }, fullAt = 97, kind = pick(sources, mains.source?.type, "source", where);
+  const options = id === "part" ? { ...mains.source, part: true } : mains.source;   // for the demo
+  return {
+    config: { id, name, driver: driver.id, source: options, stoppedHint: mains.stoppedHint }, driver, batteries: null, gridVolts, fullAt, demo: kind.id === "demo",
+    source: kind.make({ options, driver, batteries: null, clock, outVolts: gridVolts.out, fullAt }),
+    since: mains.since ? clock.parse(mains.since) : clock.addDays(now(), -59), wrongClock: [],
+  };
 }
 
 export function makeSite(config: SiteConfig): Site {
@@ -55,7 +69,8 @@ export function makeSite(config: SiteConfig): Site {
       wrongClock: (c.wrongClock ?? []).map(([a, b]) => [clock.parse(a), clock.parse(b)]),
     };
   });
-  return { config, clock, systems };
+  const m = config.mains;
+  return { config, clock, systems, mains: m ? { all: makeMeter(clock, m, m, "mains"), part: m.part ? makeMeter(clock, m, m.part, "part") : null } : null };
 }
 
 export async function loadSite(): Promise<Site> {

@@ -6,7 +6,7 @@ import type { SourceKind } from ".";
 const STEP = 300, SPAN = 62, KWH = 5.1, OFF = 15, TO_GRID = 20, BACK = 30;
 interface Moment extends Record<Energy, number> { loadPower: number; solarPower: number; gridPower: number; gridVolts: number; batteryPower: number; charge: number; temperature: number; forecastPower: number }
 
-/** options: seed, a number. */
+/** options: seed, a number; part, only the heavy loads of that house. */
 export const demo: SourceKind = {
   id: "demo",
   make({ options, clock, outVolts, fullAt, batteries }): Source {
@@ -18,7 +18,7 @@ export const demo: SourceKind = {
       for (let i = made.length, at = start + i * STEP; at <= Math.min(t, now()); i++, at += STEP) {
         const midnight = clock.midnight(at), hour = (at - midnight) / 3600, day = Math.round(midnight / DAY);
         const sunny = .45 + .55 * noise(day), clear = Math.max(0, Math.sin(Math.PI * (hour - 6.5) / 12)) * (hour > 6.5 && hour < 18.5 ? 1 : 0);
-        const loadPower = 220 + 130 * noise(i) + (hour > 18 && hour < 22 ? 260 : 0) + (noise(i + .5) > .985 ? 1100 : 0);
+        const heavy = noise(i + .5) > .985 ? 1100 : 0, loadPower = options.part ? heavy : 220 + 130 * noise(i) + (hour > 18 && hour < 22 ? 260 : 0) + heavy;
         const up = !(noise(day + .25) > .8 && hour > 13 && hour < 13 + 5 * noise(day + .75));
         if (charge <= TO_GRID) onGrid = true; else if (charge >= BACK) onGrid = false;
         let solarPower = 1300 * clear * sunny * (.85 + .15 * noise(i + .1)), gridPower = 0, batteryPower = 0;

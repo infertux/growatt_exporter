@@ -56,6 +56,8 @@ export interface InverterDriver {
   energy: Partial<Record<Energy, Metric>>;
   /** A counter that rises with every message. When it stops, the readings are old even if the store still repeats them. */
   heartbeat?: string;
+  /** Its load can stay the same for hours and be real, as on a wire that is mostly idle. Only the heartbeat then says that readings are old. */
+  steady?: boolean;
   /** The label that tells inverters in parallel apart. */
   parallelLabel?: string;
   /** Used until the inverter reports its own. */
@@ -175,6 +177,26 @@ export interface SystemConfig {
   /** Said under the table on the Totals page. */
   totalsNote?: string;
 }
+/** A meter that publishes meter_power (W), meter_energy (kWh), and if it has them meter_volts and meter_amps. */
+export interface MeterConfig {
+  name: string;
+  /** Its `topic` label in the store: meters_mains for the MQTT topic meters/mains. */
+  topic: string;
+}
+/** The meter on the house's main grid supply, in front of everything. */
+export interface MainsConfig extends MeterConfig {
+  source: SourceConfig;
+  /** First day of readings, as 2026-07-09. Left out: 60 days ago. */
+  since?: string;
+  /** What the metrics start with. Left out: solar_. */
+  prefix?: string;
+  /** Below `out` the grid is out, below `low` it is weak. */
+  gridVolts?: { out: number; low: number };
+  /** A part of it that is counted by itself, in the same store. */
+  part?: MeterConfig;
+  /** What to look at when the readings stop. */
+  stoppedHint?: string;
+}
 export interface SiteConfig {
   title: string;
   timeZone: string;
@@ -184,6 +206,8 @@ export interface SiteConfig {
   tariff?: { symbol: string; perKwh: number };
   /** The service that changes settings, for systems with an `inverter` number. Left out: nothing can be changed here. */
   control?: ControlConfig;
+  /** The main grid meter, shown on All, so only with several inverters. */
+  mains?: MainsConfig;
   /** Ids from src/pages, in order. Left out: all of them. */
   pages?: string[];
   systems: SystemConfig[];

@@ -5,6 +5,7 @@ import { BarChart, type Row } from "../components/BarChart";
 import { Legend, type LegendEntry } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
 import { Choices, Facts, Panel, css } from "../components/ui";
+import { Mains, type Supply } from "./Mains";
 import { POWER, added, lastDay, lineOf } from "./power";
 
 type State = NonNullable<Live["state"]>;
@@ -20,11 +21,12 @@ const nothing = (error: unknown) => { console.error(error); return null; };
 const plus = (values: (number | null | undefined)[]) => { const known = values.filter(v => v != null); return known.length ? known.reduce((a, b) => a + b, 0) : null; };
 
 /** Every inverter on one page: added up, one by one, side by side over the last day, and by day and month. */
-export function Overview({ site, lives }: { site: Site; lives: (Live | null)[] | null }) {
+export function Overview({ site, lives, supply }: { site: Site; lives: (Live | null)[] | null; supply: Supply | null }) {
   // The charts need the clock from here; none of it is about the first inverter.
   return <HereContext value={{ site: site.config, clock: site.clock, system: site.systems[0]!, live: null, fail: console.error }}>
     <div className="stack" style={{ marginTop: 20 }}>
       <Together systems={site.systems} lives={lives} />
+      {site.mains && <Mains {...site.mains} supply={supply} />}
       <div className="grid cards">{site.systems.map((s, i) => <Card key={s.config.id} system={s} live={lives?.[i]} loading={!lives} />)}</div>
       <SideBySide systems={site.systems} />
       <Energy systems={site.systems} />
@@ -33,7 +35,7 @@ export function Overview({ site, lives }: { site: Site; lives: (Live | null)[] |
 }
 
 function Together({ systems, lives }: { systems: System[]; lives: (Live | null)[] | null }) {
-  const { clock } = useHere();
+  const { clock, site } = useHere();
   const today = useLoad(() => { const t = now(); return Promise.all(systems.map(s => s.source.energy(Math.max(60, t - clock.midnight(t)), t).catch(nothing))); });
   const states = lives?.map(report) ?? [], missing = systems.filter((_, i) => lives && !states[i]).map(s => s.config.name);
   const of = (id: Reading, value: (s: State) => number) => plus(states.map((s, i) => s && systems[i]!.driver.metrics[id] ? value(s) : null));
@@ -46,7 +48,7 @@ function Together({ systems, lives }: { systems: System[]; lives: (Live | null)[
     <dl className="today">
       {NOW.filter(n => systems.some(s => s.driver.metrics[n.id])).map(n => {
         const energy = plus(today?.map((e: Energies | null) => e?.[n.energy]) ?? []);
-        return tile(n.name, n.colour, of(n.id, n.of), energy == null ? "" : `${kwh(energy)} kWh ${n.say}`);
+        return tile(n.name, n.colour, of(n.id, n.of), energy == null ? "" : `${kwh(energy)} kWh ${n.energy === "grid" && site.mains ? "to the inverters today" : n.say}`);
       })}
       {systems.some(s => s.driver.metrics.batteryPower) && tile("Batteries", "battery", battery == null ? null : Math.abs(battery), battery == null ? "" : battery > IDLE ? "Charging" : battery < -IDLE ? "In use" : "Resting")}
     </dl>

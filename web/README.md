@@ -102,6 +102,25 @@ With `control`, the Inverter page can change settings as well. The page has no r
 
 The system needs its `inverter` number. An example for our reader over MQTT is [solar_settings.py](https://github.com/eduuh/homelab/tree/main/cluster/monitoring/solar-settings) in eduuh/homelab.
 
+### The main grid
+
+An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.
+
+```json
+"mains": {
+  "name": "Main grid", "topic": "meters_mains", "since": "2027-01-02", "source": { "type": "victoria-metrics" },
+  "part": { "name": "Cookers and showers", "topic": "meters_cookers" }
+}
+```
+
+`part` is optional, and is one share of it that is counted by itself. Each publishes one JSON message to MQTT, here to `meters/mains` and `meters/cookers`, at least every minute, and mqtt-exporter makes series of it:
+
+```json
+{ "meter_power": 5980, "meter_energy": 12.34, "meter_volts": 228, "meter_amps": 26.2 }
+```
+
+Volts and amps can be left out. Publish 0 volts when the grid is out: that is how the page knows. When the messages stop, the page says so and does not show the last power as the power now. An example for Home Assistant is [automations-meters.yaml](https://github.com/eduuh/homelab/tree/main/network/homeassistant) in eduuh/homelab.
+
 ## Several inverters
 
 Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: their power added up, a card for each, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The menu next to the title opens each one's own pages, with the names you gave them.
