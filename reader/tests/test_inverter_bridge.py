@@ -142,6 +142,39 @@ class Srne(unittest.TestCase):
         with self.assertRaises(ib.ModbusError):
             ib.read_srne(SrnePort({**SRNE, 0x0100: (300, *SRNE[0x0100][1:])}))
 
+    def test_wrong_answers_with_a_right_checksum_are_asked_for_again(self):
+        """As the HF2440S130-H gave them on 2027-01-01."""
+        class Faulty(SrnePort):
+            wrong = {0x0100: (31881, 2050, 31953, *[0] * 12), 0x0212: (0,) * 14}
+
+            def exchange(self, message, length):
+                start = struct.unpack(">H", message[2:4])[0]
+                if start in self.wrong:
+                    self.asked.append(start)
+                    return answer(3, self.wrong.pop(start))
+                return super().exchange(message, length)
+
+        Faulty.wrong = dict(Faulty.wrong)
+        port = Faulty()
+        self.assertEqual(ib.read_srne(port)[0], ib.read_srne(SrnePort())[0])
+        self.assertEqual(len(port.asked), 5)
+
+    def test_measured_while_charging_from_the_grid(self):
+        regs = {**SRNE, 0x0100: (70, 277, 64543, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2416)}
+        regs[0x0212] = (4365, 2268, 120, 5029, 2260, 120, 5029, 0, 0, 3, 3, 0, 966, 0)
+        got, _ = ib.read_srne(SrnePort(regs))
+        self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (99.3, 2751))
+
+    def test_measured_with_nothing_to_charge_from(self):
+        regs = {**SRNE, 0x0100: (100, 265, 65493, 0, 0, 0, 0, 1641, 0, 0, 0, 0, 0, 0, 0)}
+        regs[0x0212] = (4227, 0, 0, 0, 2299, 8, 5000, 0, 0, 0, 0, 0, 0, 0)
+        got, _ = ib.read_srne(SrnePort(regs))
+        self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (0, 0))
+        self.assertEqual(got["inverter_1/ac_output_voltage"], 229.9)
+
+    def test_an_impossible_setting_is_left_out(self):
+        self.assertNotIn("inverter_1/to_grid_battery_capacity", ib.read_srne_settings(SrnePort({**SRNE, 0xE01F: (62771,)})))
+
     def test_a_setting_it_lacks_does_not_hide_the_others(self):
         self.assertEqual(ib.read_srne_settings(SrnePort()), {
             "inverter_1/output_source_priority": "Solar/Battery/Utility",

@@ -5,7 +5,7 @@ The inverter has one serial port and two readers corrupt each other, so this run
 in place of Solar Assistant.
 
 --make srne reads an SRNE of one phase and one PV input, such as the HF2440S130-H.
-It is read only. Not yet tried on one: see "srne" below for what to check first.
+It is read only. Tried on that one: see "srne" below for what is still to be checked.
 
 Same MQTT topics and value formats, so whatever reads Solar Assistant in Home Assistant
 goes on unchanged. --metrics-port serves the same readings to Prometheus as inverter_*.
@@ -146,10 +146,14 @@ class Port:
         return frame
 
 
-def read(port, function, start, count, tries=3, ask=block_request):
+def read(port, function, start, count, tries=3, ask=block_request, check=None):
+    """check: called with the values, raises ModbusError when they cannot be right."""
     for attempt in range(tries):
         try:
-            return parse_response(port.exchange(ask(function, start, count), count * 2 + 5), function, count)
+            values = parse_response(port.exchange(ask(function, start, count), count * 2 + 5), function, count)
+            if check is not None:
+                check(values)
+            return values
         except ModbusError:
             if attempt == tries - 1:
                 raise
@@ -304,10 +308,16 @@ def decode_settings(regs):
 # From SRNE's protocol V1.7 and V1.96 as other open readers have them, one of which was
 # tried on an HF2430. Where they disagree or a register is only guessed at, it is left out.
 #
-# Check against the inverter's own screen before trusting it, with --once:
-#   - the battery's current is above zero while CHARGING here. SRNE's document says the
-#     inverter counts discharge as positive, but some readers have it the other way round.
-#   - the charge. Without a cable between inverter and battery the inverter estimates it.
+# Seen on an HF2440S130-H on 2027-01-01:
+#   - it counts discharge as positive, as SRNE's document says: -99 A while the grid charged
+#     it with 97 A and its voltage and charge rose.
+#   - with no sun and no grid it still claims to charge, with about 4 A. Nothing can charge it
+#     then, so that is taken for 0.
+#   - one answer in five is damaged. Some are wrong with a right checksum: a block of only
+#     zeros, or a charge of 31881%. So each block is checked, and asked for again.
+#
+# Still to be compared with its screen: the load, and the charge. Without a cable between inverter and battery the inverter estimates the
+# charge, and badly: without a load it fell 1% every 10 seconds.
 
 SRNE_READS = {  # start -> how many. Longer ones run into registers that some models refuse.
     0x0100: 15,  # battery and solar
@@ -322,13 +332,35 @@ def s16(value):
     return value - (1 << 16) if value >> 15 else value
 
 
+SRNE_TRIES = 5
+
+
+def check_srne(start, values):
+    """Raises for a block that cannot be right, though its checksum is."""
+    if not any(values):
+        raise ModbusError(f"only zeros at {start:04X}")
+    if start == 0x0100:
+        soc, volts, current = values[0], values[1] / 10, s16(values[2]) / 10
+        if soc > 100 or not 10 <= volts <= 70 or abs(current) > 500:
+            raise ModbusError(f"battery at {soc}%, {volts} V, {current} A makes no sense")
+    elif start == 0x0212 and (values[1] > 3000 or values[4] > 3000 or values[13] > 300):
+        raise ModbusError("grid, output or load makes no sense")
+    elif start == 0x0220 and not all(-400 <= s16(value) <= 1500 for value in values):
+        raise ModbusError("the temperatures make no sense")
+
+
+def percent(name, value):
+    if value > 100:
+        raise ModbusError(f"{name} of {value}% makes no sense")
+    return {f"inverter_1/{name}": value}
+
+
 def decode_srne(regs):
     """Topic suffix -> number, from register -> value."""
-    soc = regs[0x0100]
-    if not 0 <= soc <= 100:
-        raise ModbusError(f"battery at {soc}% makes no sense")
-    volts, current = regs[0x0101] / 10, -s16(regs[0x0102]) / 10
+    soc, volts, current = regs[0x0100], regs[0x0101] / 10, -s16(regs[0x0102]) / 10
     grid_volts, solar = regs[0x0213] / 10, regs[0x0109]
+    if current > 0 and grid_volts < 50 and not solar:
+        current = 0.0
     return {
         "battery_1/current": current,
         "battery_1/power": round(volts * current),
@@ -360,7 +392,8 @@ def decode_srne(regs):
 def read_srne(port):
     regs = {}
     for start, count in SRNE_READS.items():
-        regs.update(enumerate(read(port, READ_HOLDING, start, count, ask=request), start))
+        values = read(port, READ_HOLDING, start, count, SRNE_TRIES, request, lambda found: check_srne(start, found))
+        regs.update(enumerate(values, start))
     return decode_srne(regs), {}
 
 
@@ -370,9 +403,9 @@ def read_srne_settings(port):
     for register, decode in {
         0xE204: lambda v: named("inverter_1/output_source_priority", SRNE_OUTPUT_PRIORITY, v),
         0xE20F: lambda v: named("inverter_1/charger_source_priority", SRNE_CHARGER_PRIORITY, v),
-        0xE00F: lambda v: {"inverter_1/shutdown_battery_capacity": v & 0xFF},  # the other half ends charging
-        0xE01F: lambda v: {"inverter_1/to_grid_battery_capacity": v},
-        0xE020: lambda v: {"inverter_1/back_to_battery_capacity": v},
+        0xE00F: lambda v: percent("shutdown_battery_capacity", v & 0xFF),  # the other half ends charging
+        0xE01F: lambda v: percent("to_grid_battery_capacity", v),
+        0xE020: lambda v: percent("back_to_battery_capacity", v),
     }.items():
         try:
             settings.update(decode(read(port, READ_HOLDING, register, 1, tries=1, ask=request)[0]))
