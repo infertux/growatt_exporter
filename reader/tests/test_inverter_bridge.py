@@ -91,7 +91,8 @@ SRNE = {
     0x0100: (48, 264, 105, 250, 0, 0, 0, 1720, 52, 894, 0, 0, 0, 0, 0),
     0x0212: (3850, 2391, 0, 4998, 2301, 40, 5001, 52, 0, 1160, 1190, 0, 0, 29),
     0x0220: (356, 412, 398),
-    0xE204: (2,), 0xE20F: (3,), 0xE00F: (100 << 8 | 20,), 0xE01F: (30,),
+    0x0204: (0, 0, 0, 0),
+    0xE204: (2,), 0xE20F: (3,), 0xE00F: (100 << 8 | 12,), 0xE01F: (30,),
 }
 
 
@@ -100,11 +101,17 @@ class SrnePort:
 
     def __init__(self, regs=SRNE):
         self.regs = {start + i: value for start, values in regs.items() for i, value in enumerate(values)}
-        self.asked = []
+        self.asked, self.written = [], []
+        self.discards = False
 
     def exchange(self, message, length):
         unit, function, start, count = struct.unpack(">BBHH", message[:-2])
         self.asked.append((function, start, count))
+        if function == 6:
+            self.written.append((start, count))
+            if not self.discards:
+                self.regs[start] = count
+            return message
         try:
             return answer(function, [self.regs[r] for r in range(start, start + count)], unit)
         except KeyError:
@@ -157,7 +164,7 @@ class Srne(unittest.TestCase):
         Faulty.wrong = dict(Faulty.wrong)
         port = Faulty()
         self.assertEqual(ib.read_srne(port)[0], ib.read_srne(SrnePort())[0])
-        self.assertEqual(len(port.asked), 5)
+        self.assertEqual(len(port.asked), 6)
 
     def test_measured_while_charging_from_the_grid(self):
         regs = {**SRNE, 0x0100: (70, 277, 64543, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2416)}
@@ -179,9 +186,16 @@ class Srne(unittest.TestCase):
         self.assertEqual(ib.read_srne_settings(SrnePort()), {
             "inverter_1/output_source_priority": "Solar/Battery/Utility",
             "inverter_1/charger_source_priority": "Solar only",
-            "inverter_1/shutdown_battery_capacity": 20,
+            "inverter_1/shutdown_battery_capacity": 12,
             "inverter_1/to_grid_battery_capacity": 30,
         })
+
+    def test_a_mode_without_a_name_replaces_the_last_one(self):
+        """This one came with output priority 3. MQTT then says "None", Home Assistant's word for unknown."""
+        metrics = ib.Metrics()
+        for mode, shown in ((2, True), (3, False)):
+            metrics.update(ib.read_srne_settings(SrnePort({**SRNE, 0xE204: (mode,)})), {})
+            self.assertEqual("inverter_output_source_priority_info" in metrics.render(), shown)
 
     def test_second_inverter_on_metrics(self):
         port, metrics = SrnePort(), ib.Metrics("solar_assistant", 2)
@@ -192,12 +206,133 @@ class Srne(unittest.TestCase):
                      'inverter_pv_energy{topic="solar_assistant_total_2"} 0.0'):
             self.assertIn(line, lines)
 
-    def test_can_never_be_written_to(self):
-        with self.assertRaises(ValueError):
-            ib.Bridge(None, None, 7.2, control=True, make=ib.MAKES["srne"])
-        for more in (["--control"], ["--ask", "output", "Solar first"]):
-            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                ib.main(["--make", "srne", "--password-file", "x", *more])
+    def test_no_charge_while_it_does_not_hear_from_the_battery(self):
+        """It guesses then, and servers would be shut down on the guess."""
+        port, metrics = SrnePort({**SRNE, 0x0204: (0, 58, 0, 0)}), ib.Metrics("solar_assistant", 2)
+        charge = 'inverter_state_of_charge{topic="solar_assistant_battery_2"}'
+        bridge = ib.MetricsBridge(lambda: port, None, 7.2, metrics, make=ib.MAKES["srne"])
+        bridge.step(1)
+        self.assertNotIn(charge, metrics.render())
+        self.assertIn('inverter_load_power{topic="solar_assistant_inverter_2"} 1160', metrics.render())
+        port.regs[0x0205] = 0
+        for known in (False, False, True):  # a damaged answer also says there are no faults
+            bridge.step(1)
+            self.assertEqual(charge in metrics.render(), known)
+        port.regs[0x0205] = 58
+        bridge.step(1)
+        self.assertNotIn(charge, metrics.render())  # and not the last one either
+
+    def test_a_model_without_the_fault_registers_still_has_a_charge(self):
+        regs = {start: values for start, values in SRNE.items() if start != 0x0204}
+        self.assertEqual(ib.read_srne(SrnePort(regs))[0]["battery_1/state_of_charge"], 48)
+
+
+SHUTDOWN, TO_GRID, BACK = (f"inverter_1/{name}_battery_capacity" if name != "back" else "inverter_1/back_to_battery_capacity"
+                           for name in ("shutdown", "to_grid", "back"))
+
+
+class SrneControl(unittest.TestCase):
+    """Starts on Solar/Battery/Utility, Solar only, off at 12%, to the grid at 30, back at 60."""
+
+    def setUp(self):
+        self.port = SrnePort({**SRNE, 0xE020: (60,)})
+
+    def change(self, suffix, option):
+        return ib.MAKES["srne"].change(self.port, suffix, option)
+
+    def test_only_these_can_be_written(self):
+        allowed = {}
+        for register in [*range(0xE000, 0xE240), *range(0x0100, 0x0230), 0xDF01, 0xDF02, 1, 2]:
+            for value in range(0x300):
+                try:
+                    ib.write_request(register, value, writable=ib.SRNE_WRITABLE)
+                    allowed.setdefault(register, []).append(value)
+                except ValueError:
+                    pass
+        off = list(range(5, 16))
+        self.assertEqual(allowed, {
+            0xE204: [0, 1, 2], 0xE20F: [0, 1, 2, 3], 0xE01F: list(range(10, 81)), 0xE020: list(range(20, 101)),
+            0xE00F: off + [0x100 + n for n in off] + [0x200 + n for n in off]})
+
+    def test_change(self):
+        self.assertTrue(self.change(CHARGER, "Solar and utility simultaneously"))
+        self.assertTrue(self.change(OUTPUT, "Utility first"))
+        self.assertFalse(self.change(OUTPUT, "Utility first"))
+        self.assertEqual(self.port.written, [(0xE20F, 2), (0xE204, 1)])
+
+    def test_switching_off_keeps_the_other_half_of_its_register(self):
+        self.assertTrue(self.change(SHUTDOWN, "10"))
+        self.assertEqual(self.port.written, [(0xE00F, 100 << 8 | 10)])
+        self.assertEqual(ib.read_srne_settings(self.port)[SHUTDOWN], 10)
+
+    def test_impossible_values(self):
+        for suffix, options in {SHUTDOWN: ("4", "16", "20", "", "-5", "1_0", " 10", "10.0", "\u0661\u0660"),
+                                TO_GRID: ("9", "81", "100000"), BACK: ("19", "101"), OUTPUT: ("3", "Solar only")}.items():
+            for option in options:
+                with self.subTest(suffix, option=option), self.assertRaises(ib.ModbusError):
+                    self.change(suffix, option)
+        self.assertEqual(self.port.written, [])
+
+    def test_they_stay_in_order(self):
+        for suffix, option, other in ((TO_GRID, "16", "above shutdown_battery_capacity, 12%"), (TO_GRID, "56", "below back_to_battery_capacity, 60%"),
+                                      (BACK, "34", "above to_grid_battery_capacity, 30%")):
+            with self.subTest(option), self.assertRaisesRegex(ib.ModbusError, other):
+                self.change(suffix, option)
+        self.assertEqual(self.port.written, [])
+        for suffix, option in ((TO_GRID, "17"), (TO_GRID, "55"), (BACK, "100")):
+            self.assertTrue(self.change(suffix, option))
+
+    def test_a_discarded_write_is_a_failure(self):
+        self.port.discards = True
+        with self.assertRaises(ib.ModbusError):
+            self.change(OUTPUT, "Solar first")
+        self.assertEqual(len(self.port.written), 3)
+
+    def test_damaged_answers_are_not_taken_for_a_setting(self):
+        """0 is an option: a damaged answer of zeros must neither be shown nor count as done."""
+        true, count = self.port.exchange, [0]
+
+        def sometimes_zero(message, length):
+            count[0] += 1
+            return answer(3, (0,)) if message[1] == 3 and count[0] % 3 == 1 else true(message, length)
+
+        self.port.exchange = sometimes_zero
+        for _ in range(5):
+            self.assertEqual(ib.read_srne_settings(self.port)[OUTPUT], "Solar/Battery/Utility")
+        self.assertTrue(self.change(OUTPUT, "Solar first"))
+        self.assertEqual(self.port.regs[0xE204], 0)
+
+    def run_it(self, *commands):
+        broker = FakeBroker(send=commands)
+        bridge = ib.MetricsBridge(
+            lambda: self.port, lambda: ib.Mqtt("127.0.0.1", broker.port, "u", "p", "test", number=2, writable=ib.SRNE_WRITABLE),
+            7.2, ib.Metrics("test", 2), control=True, make=ib.MAKES["srne"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            bridge.step(0)
+            time.sleep(0.2)
+            bridge.step(1)
+        time.sleep(0.2)
+        bridge.mqtt.collect()
+        bridge.mqtt.close()
+        broker.join(5)
+        return broker
+
+    def test_over_mqtt(self):
+        broker = self.run_it((0x30, "test/inverter_2/to_grid_battery_capacity/set", "40"))
+        self.assertEqual(self.port.written, [(0xE01F, 40)])
+        self.assertIn(("test/inverter_2/to_grid_battery_capacity/state", "40"), broker.published)
+        self.assertEqual(broker.asked, [])
+        config = json.loads(dict(broker.published)["homeassistant/number/test_inverter_2_to_grid_battery_capacity/config"])
+        self.assertEqual((config["min"], config["max"], config["command_topic"]),
+                         (10, 80, "test/inverter_2/to_grid_battery_capacity/set"))
+
+    def test_a_refusal_is_explained(self):
+        broker = self.run_it((0x30, "test/inverter_2/to_grid_battery_capacity/set", "13"))
+        self.assertEqual(self.port.written, [])
+        [(topic, body)] = broker.asked
+        self.assertEqual(topic, "test/inverter_2/setting_failed")
+        self.assertEqual(json.loads(body), {"setting": "to_grid_battery_capacity",
+                                            "reason": "13% must be at least 5 above shutdown_battery_capacity, 12%"})
 
 
 class Decoding(unittest.TestCase):

@@ -140,6 +140,15 @@ td .part { display: inline-block; vertical-align: middle; width: 54px; margin: 0
 .facts dt { font-size: 15px; } .facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 code { font: 13px/1.5 var(--mono); user-select: all; overflow-wrap: anywhere; }
 a { color: inherit; text-decoration-color: color-mix(in srgb, var(--accent) 60%, transparent); text-underline-offset: 3px; } a:hover { text-decoration-color: currentColor; }
+.controls + .note { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.control { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 9px 0; border-top: 1px solid var(--line); }
+.control:first-child { border: 0; } .control label { color: var(--ink-2); }
+.control select, .control input { font: inherit; font-weight: 600; color: var(--ink); background: var(--panel); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 9px; min-height: 36px; max-width: 100%; }
+.control input { width: 76px; text-align: right; } .control :disabled { opacity: 1; color: var(--ink); border-color: var(--line); background: var(--track); -webkit-text-fill-color: currentColor; }
+.ask { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin: 0; font-size: 14px; } .ask p { flex: 1 1 100%; margin: 0; }
+.ask.bad { color: var(--bad); font-weight: 600; } .ask button { border: 1px solid var(--axis); }
+.ask .main { color: var(--page); background: var(--ink); border-color: var(--ink); font-weight: 600; }
+.grid + .panel { margin-top: 14px; } .panel + .grid { margin-top: 14px; }
 .note { color: var(--ink-2); font-size: 13px; margin: 12px 0 0; }
 
 /* charts */
@@ -164,6 +173,7 @@ tr.sum td { font-weight: 600; border-top-color: var(--axis); }
   .multi { grid-template-columns: minmax(0, 1fr); } .multi p { min-height: 0; }
 }
 @media (max-width: 520px) {
+  .control { grid-template-columns: minmax(0, 1fr); } .control select { width: 100%; }
   .wrap { padding: 0 14px 32px; } .panel { padding: 14px; } #hero { padding: 10px 14px; }
   .heading > div { display: block; } .heading b, .heading small { display: block; } #h-next { text-align: right; }
   #hero .levels { justify-content: space-between; gap: 8px; } #hero .levels b { display: block; margin: 0; }

@@ -2,8 +2,8 @@ import type { InverterDriver } from "../core/types";
 import { solarAssistant } from "./solar-assistant";
 
 /** SRNE inverters (HF, HT, HFP, HEV, HESP) read through Solar Assistant, or reader/inverter_bridge.py
-    with --make srne. Written from its shared topic names and not yet tried on an SRNE: a row that stays at –
-    on the Inverter page has another name there. */
+    with --make srne. Tried on an HF2440S130-H, with the reader. Through Solar Assistant it is not: a row
+    that stays at – on the Inverter page has another name there. */
 export const srne: InverterDriver = {
   id: "srne",
   name: "SRNE",

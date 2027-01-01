@@ -1,5 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import { makeSite } from "../src/core/config";
+import { plain, shown, usable, warning } from "../src/core/control";
 import { fill, holes } from "../src/core/format";
 import { describe, levelsOf, toState } from "../src/core/state";
 import { DAY, makeClock, nights } from "../src/core/time";
@@ -154,4 +155,21 @@ group("demo", () => {
     expect(day.used! + day.into!).toBeCloseTo(day.solar! + day.grid! + day.out!, 1);
     expect(readings.charge).toBeGreaterThan(10);
   });
+});
+
+group("changing settings", () => {
+  const source = { name: "charger_source_priority", value: "Solar first", options: ["Solar first", "Solar only", "Utility first"] };
+  const level = { name: "to_grid_battery_capacity", value: "30", min: 10, max: 80 };
+  it("sends only another value that the inverter takes", () => {
+    expect(["Solar only", "Solar first", "Grid first", ""].map(v => usable(source, v))).toEqual([true, false, false, false]);
+    expect(["10", "80", "30", "9", "81", "", "4.5", "-20", "1e1"].map(v => usable(level, v))).toEqual([true, true, false, false, false, false, false, false, false]);
+  });
+  it("uses the page's words, and the inverter's for a mode it does not know", () => {
+    expect(shown(source, "Utility first")).toBe("Grid first");
+    expect(shown(source, "Solar only")).toBe("Solar only");
+    expect(shown(source, null)).toBe("Not known");
+    expect(shown(level, "30")).toBe("30%");
+    expect(plain("13% must be at least 5 above shutdown_battery_capacity, 12%")).toBe("13% must be at least 5 above “Switch off at”, 12%");
+  });
+  it("warns that power can be lost", () => expect(warning("output_source_priority", "Solar first")).toContain("cut out"));
 });

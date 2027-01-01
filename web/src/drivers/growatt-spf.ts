@@ -36,7 +36,6 @@ export const growattSpf: InverterDriver = {
     ["Float voltage", "{floatVolts|V|1}"],
     ["Battery size", "{capacity|kWh|1}"],
   ],
-  settingsNote: "Settings can only be changed in Home Assistant, and there only the two priorities.",
   notes(s) {
     /* The inverter's mode is text, which a metrics store cannot hold, so this is read off the
        flows: above the back-to-battery level only Utility first leaves the house on the grid. */

@@ -1,3 +1,5 @@
+import type { ControlConfig } from "./control";
+
 /* The vocabulary everything else speaks. Pages know these names only; a driver says
    where an inverter keeps each of them, and a source fetches them. */
 
@@ -164,6 +166,8 @@ export interface SystemConfig {
   names?: { metrics?: string; topic?: string };
   /** Said under the settings on the Inverter page, in place of the driver's own note. "" is: nothing. */
   settingsNote?: string;
+  /** Said under the settings that can be changed here. */
+  controlNote?: string;
   /** What to look at when the readings stop. */
   stoppedHint?: string;
   /** Extra panels on the Inverter page. A value that starts with https:// is a link. */
@@ -178,6 +182,8 @@ export interface SiteConfig {
   /** Latitude and longitude, for sunrise and sunset. */
   place?: [number, number];
   tariff?: { symbol: string; perKwh: number };
+  /** The service that changes settings, for systems with an `inverter` number. Left out: nothing can be changed here. */
+  control?: ControlConfig;
   /** Ids from src/pages, in order. Left out: all of them. */
   pages?: string[];
   systems: SystemConfig[];

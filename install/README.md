@@ -159,7 +159,7 @@ Its registers come from SRNE's protocol and other open readers, tried on one HF2
 python3 reader/inverter_bridge.py --make srne --port /dev/serial/by-id/usb-your-inverter-cable --once
 ```
 
-`battery_1/current` must be above zero while the battery charges. `inverter_1/grid_power` is volts times amps, so a little high. It only reads: an SRNE's settings cannot be changed from here. `--dump` prints the raw registers.
+`battery_1/current` must be above zero while the battery charges. `inverter_1/grid_power` is volts times amps, so a little high. While the inverter reports that it does not hear from the battery (fault 58), no charge is published, because it is a guess then. `--dump` prints the raw registers.
 
 **Batteries:** most answer as they are. The 280 Ah SR-EOS08B-24 needs `--protocol modbus` in front of `--cable`.
 
@@ -170,4 +170,4 @@ python3 reader/inverter_bridge.py --make srne --port /dev/serial/by-id/usb-your-
 - **Docker:** add them to the `command` of `inverter-1`, and the file to its `volumes`.
 - **Linux and Proxmox:** put the password in `/etc/solar/mqtt.pass`, readable by root only. Run `systemctl edit solar-bridge@1` and add `[Service]` and `LoadCredential=mqtt:/etc/solar/mqtt.pass`. In `inverter-1.env`, set `MORE=--broker <address> --user <user> --password-file /run/credentials/solar-bridge@1.service/mqtt`, and restart it.
 
-It only reads. With `--control` as well, Home Assistant can change a Growatt's output and charging priority, and nothing else.
+It only reads. With `--control` as well, Home Assistant, or anything else that may use the broker, can change the output and charging priority, and on an SRNE also the charges at which it switches off (5 to 15%), moves to the grid and goes back to the battery. Nothing else can be written. **Changing the output priority can cut the power for a moment.**
