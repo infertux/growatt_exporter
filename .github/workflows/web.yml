@@ -6,8 +6,8 @@ on:
   push:
     branches: ["master"]
     paths: ["web/**", ".github/workflows/web.yml"]
+  # Every one: a check that master requires would be waited for forever if it did not run.
   pull_request:
-    paths: ["web/**", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:
