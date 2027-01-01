@@ -16,7 +16,7 @@ export function Settings() {
 }
 
 /** Those of every inverter, side by side. */
-export function AllSettings({ site, lives }: { site: Site; lives: (Live | null)[] | null }) {
+export function AllSettings({ site, lives }: { site: Site; lives: (Live | null | undefined)[] | null }) {
   return <>
     <h1>Inverter settings</h1>
     <div className="grid cards settings">{site.systems.map((system, i) => {

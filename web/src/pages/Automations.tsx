@@ -34,15 +34,19 @@ async function readDay(systems: System[], mains: Mains, clock: Clock, place?: [n
 
 /* ---- where the flows are kept ---- */
 const DRAFT = "automations-draft";
-/** kept: what the server has. draft: with your changes, not yet saved. It survives the way to the sign-in and back. */
-function readDraft(): Flow[] | null { try { return readFlows(sessionStorage.getItem(DRAFT)); } catch { return null; } }
-function keepDraft(flows: Flow[] | null) { try { if (flows) sessionStorage.setItem(DRAFT, JSON.stringify(flows)); else sessionStorage.removeItem(DRAFT); } catch { /* private window */ } }
+/** kept: what the server has. draft: with your changes, not yet saved. It survives the way to the sign-in and back.
+    version: what the changes were made to. Saved as any newer one, they would undo what someone else changed since. */
+interface Draft { version: number; flows: Flow[] }
+function readDraft(): Draft | null {
+  try { const found = JSON.parse(sessionStorage.getItem(DRAFT) ?? "null"), flows = readFlows(JSON.stringify(found?.flows ?? null)); return flows && Number.isInteger(found.version) ? { version: found.version, flows } : null; } catch { return null; }
+}
+function keepDraft(draft: Draft | null) { try { if (draft) sessionStorage.setItem(DRAFT, JSON.stringify(draft)); else sessionStorage.removeItem(DRAFT); } catch { /* private window */ } }
 /** One begun on the settings page. */
 let begun: Flow | null = null;
 export function begin(flow: Flow, system: string) { begun = flow; location.hash = location.hash.startsWith("#all") ? "all/automations" : `${system}/automations`; }
 
 interface Shelf { flows: Flow[]; keep(flows: Flow[]): void; server?: Server }
-interface Server { log: Done[]; changed: boolean; user: boolean | undefined; busy: boolean; said: { text: string; bad?: boolean } | null; signIn: string; save(flows: Flow[]): Promise<void>; drop(): void }
+interface Server { log: Done[]; changed: boolean; /** Someone else saved since these changes were begun. */ behind: boolean; user: boolean | undefined; busy: boolean; said: { text: string; bad?: boolean } | null; signIn: string; save(flows: Flow[]): Promise<void>; drop(): void }
 
 /** In the browser, for the demo and a site whose server runs none. */
 function useBrowser(): Shelf {
@@ -57,13 +61,13 @@ function useServer(control: ControlConfig, all: System[]): Shelf | null | undefi
   useEvery(60, () => { signedIn(control).then(setUser, console.error); }, []);
   useEffect(() => { if (!said || said.bad) return; const timer = setTimeout(() => say(null), 4000); return () => clearTimeout(timer); }, [said]);
   if (!kept) return kept;
-  const edit = (next: Flow[] | null) => { setDraft(next); keepDraft(next); };
-  return { flows: draft ?? kept.flows, keep: next => { edit(next); say(null); }, server: { log: kept.log, changed: draft != null, user, busy, said, signIn: control.signIn + encodeURIComponent(location.href),
+  const version = draft?.version ?? kept.version, edit = (flows: Flow[] | null) => { const next = flows && { version, flows }; setDraft(next); keepDraft(next); };
+  return { flows: draft?.flows ?? kept.flows, keep: next => { edit(next); say(null); }, server: { log: kept.log, changed: draft != null, behind: version !== kept.version, user, busy, said, signIn: control.signIn + encodeURIComponent(location.href),
     drop: () => { edit(null); say(null); },
     save: async next => {
       setBusy(true); say(null);
-      try { setKept(await saveAutomations(control, kept.version, next, all)); edit(null); say({ text: "Saved." }); }
-      catch (error) { edit(next); if (error instanceof SignedOut) setUser(false); say({ text: error instanceof Error ? error.message : String(error), bad: true }); }
+      try { setKept(await saveAutomations(control, version, next, all)); edit(null); say({ text: "Saved." }); }
+      catch (error) { edit(next); if (error instanceof SignedOut) setUser(false); say({ text: error instanceof Error ? error.message : String(error), bad: true }); void load(); }
       setBusy(false);
     } } };
 }
@@ -121,8 +125,8 @@ function Flows({ systems, site, clock, mains, shelf: { flows, keep, server } }: 
       <button className="new" onClick={add}>+ New automation</button>
     </div>
     {server && (server.changed || server.said || server.user === false) && <div className="save" role="status">
-      <span className={server.said?.bad ? "bad" : ""}>{server.busy ? "Saving" : server.said?.text ?? (server.changed ? "Not saved. The old ones still run." : "Sign in to change these.")}</span>
-      {server.user === false ? <a href={server.signIn}>Sign in</a> : server.changed && !server.busy && <button className="main" onClick={() => server.save(flows)}>Save</button>}
+      <span className={server.said?.bad || server.behind ? "bad" : ""}>{server.busy ? "Saving" : server.behind ? "Someone else changed the automations meanwhile, so yours cannot be saved. Undo your changes to see theirs." : server.said?.text ?? (server.changed ? "Not saved. The old ones still run." : "Sign in to change these.")}</span>
+      {server.user === false ? <a href={server.signIn}>Sign in</a> : server.changed && !server.behind && !server.busy && <button className="main" onClick={() => server.save(flows)}>Save</button>}
       {server.changed && !server.busy && <button onClick={server.drop}>Undo changes</button>}
     </div>}
     {!flow ? <Panel><p className="note" style={{ margin: 0 }}>No automations yet.</p></Panel> : <div className="stack">
@@ -130,7 +134,7 @@ function Flows({ systems, site, clock, mains, shelf: { flows, keep, server } }: 
         side={<div className="who">{travellers.map(t => <Outcome key={t.name} name={t.name} colour={t.colour} end={walk(flow.root, t.values).end} loading={at == null && !live} />)}</div>}>
         {server && <div className="power"><b className={flow.on ? "state on" : "state"}>{flow.on ? "On" : "Off"}</b>
           {sure ? <div role="alertdialog" aria-label="Turn it on?"><p>It will act on {moving.map(m => m.system.config.name).join(" and ")} by itself from now on. {warnings.join(" ")}</p><button className="main" autoFocus onClick={() => turn(true)}>Yes, turn it on</button><button onClick={() => setSure(false)}>Cancel</button></div>
-            : <button className={flow.on ? "" : "main"} disabled={!server.user || server.busy} onClick={() => flow.on ? turn(false) : setSure(true)}>{flow.on ? "Turn off" : "Turn on"}</button>}</div>}
+            : <button className={flow.on ? "" : "main"} disabled={!server.user || server.busy || server.behind} onClick={() => flow.on ? turn(false) : setSure(true)}>{flow.on ? "Turn off" : "Turn on"}</button>}</div>}
         <Decision root={flow.root} travellers={at == null && !live ? [] : travellers} chosen={chosen} choose={id => choose(chosen === id ? null : id)} />
       </Panel>
       {step ? <div ref={editor}><Edit key={step.id} step={step} flow={flow} signals={known(site, mains)} done={() => choose(null)} save={(next, then) => { change({ root: swap(flow.root, step.id, () => next) }); if (then !== undefined) choose(then); }} /></div> :

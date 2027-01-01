@@ -26,7 +26,10 @@ const nothing = (error: unknown) => { console.error(error); return null; };
 const plus = (values: (number | null | undefined)[]) => { const known = values.filter(v => v != null); return known.length ? known.reduce((a, b) => a + b, 0) : null; };
 
 /** Every inverter on one page: added up, one by one, side by side over the last day, and by day and month. */
-export function Overview({ site, lives, supply }: { site: Site; lives: (Live | null)[] | null; supply: Supply | null }) {
+/** What could not be read, so that nobody takes a sum for the whole. */
+const Without = ({ what, names }: { what: string; names: string[] }) => names.length > 0 && <p className="note">{what} without {names.join(" and ")}, which could not be read.</p>;
+
+export function Overview({ site, lives, supply }: { site: Site; /** undefined: no answer yet. */ lives: (Live | null | undefined)[] | null; supply: Supply | null }) {
   // The charts need the clock from here; none of it is about the first inverter.
   const here = { site: site.config, clock: site.clock, live: null, fail: console.error };
   const main = report(supply?.all), states = lives?.map(report), parts = states?.filter(s => s != null);
@@ -35,7 +38,7 @@ export function Overview({ site, lives, supply }: { site: Site; lives: (Live | n
     <h1>{house || "Loading"}</h1>
     <div className="stack">
       <Together systems={site.systems} lives={lives} />
-      <div className="grid cards">{site.systems.map((s, i) => <HereContext key={s.config.id} value={{ ...here, system: s }}><Card live={lives?.[i] && withMain(lives[i], supply?.all)} loading={!lives} others={states?.some((x, k) => k !== i && x != null && x.load > IDLE) ?? false} /></HereContext>)}</div>
+      <div className="grid cards">{site.systems.map((s, i) => <HereContext key={s.config.id} value={{ ...here, system: s }}><Card live={lives?.[i] && withMain(lives[i], supply?.all)} loading={lives?.[i] === undefined} others={states?.some((x, k) => k !== i && x != null && x.load > IDLE) ?? false} /></HereContext>)}</div>
       {site.mains && <Mains {...site.mains} supply={supply} />}
       <SideBySide systems={site.systems} />
       <Energy systems={site.systems} />
@@ -43,10 +46,10 @@ export function Overview({ site, lives, supply }: { site: Site; lives: (Live | n
   </HereContext>;
 }
 
-function Together({ systems, lives }: { systems: System[]; lives: (Live | null)[] | null }) {
+function Together({ systems, lives }: { systems: System[]; lives: (Live | null | undefined)[] | null }) {
   const { clock, site } = useHere();
   const today = useLoad(() => { const t = now(); return Promise.all(systems.map(s => s.source.energy(Math.max(60, t - clock.midnight(t)), t).catch(nothing))); });
-  const states = lives?.map(report) ?? [], missing = systems.filter((_, i) => lives && !states[i]).map(s => s.config.name);
+  const states = lives?.map(report) ?? [], missing = systems.filter((_, i) => lives?.[i] !== undefined && !states[i]).map(s => s.config.name);
   const of = (id: Reading, value: (s: State) => number) => plus(states.map((s, i) => s && systems[i]!.driver.metrics[id] ? value(s) : null));
   const battery = of("batteryPower", s => s.battery);
   const tile = (name: string, colour: Colour, power: number | null, below: ReactNode) => {
@@ -62,6 +65,7 @@ function Together({ systems, lives }: { systems: System[]; lives: (Live | null)[
       {systems.some(s => s.driver.metrics.batteryPower) && tile("Batteries", "battery", battery == null ? null : Math.abs(battery), battery == null ? "" : battery > IDLE ? "Charging" : battery < -IDLE ? "In use" : "Resting")}
     </dl>
     {missing.length > 0 && <p className="note">Power now is without {missing.join(" and ")}, which {missing.length > 1 ? "are" : "is"} not reporting.</p>}
+    <Without what="Today's kWh is" names={systems.filter((_, i) => today?.[i] === null).map(s => s.config.name)} />
   </Panel>;
 }
 
@@ -88,13 +92,15 @@ function SideBySide({ systems }: { systems: System[] }) {
   const shown = systems.map((s, i) => ({ s, ...lineOf(i) })).filter(x => reports(x.s.driver, id)), sums = ADDED.has(id) && shown.length > 1;
   const got = useLoad(async () => {
     const span = lastDay();
-    return { id, span, series: await Promise.all(shown.map(async ({ s, colour, dashed }) => ({ name: s.config.name, colour, dashed, points: await s.source.series(id, span).catch(nothing) ?? [] }))) };
+    const series = await Promise.all(shown.map(async ({ s, colour, dashed }) => ({ name: s.config.name, colour, dashed, points: await s.source.series(id, span).catch(nothing) })));
+    return { id, span, missing: series.filter(l => !l.points).map(l => l.name), series: series.map(l => ({ ...l, points: l.points ?? [] })) };
   }, [id]);
   const charge = id === "charge", lines = got?.id === id ? got.series : undefined;
   return <Panel title="Side by side, last 24 hours" side={<Legend name="inverters" entries={[...sums ? [[ALL, "ink"] as LegendEntry] : [], ...shown.map((x): LegendEntry => [x.s.config.name, x.colour, x.dashed ? "dash" : undefined])]} />}>
     <Choices names={names} value={picked} onChange={pick} />
     {/* Not the reading from before while another one loads: its axis would be wrong. */}
     <LineChart {...got?.span ?? lastDay()} series={lines && sums ? [{ name: ALL, colour: "ink", points: added(lines.map(l => l.points)) }, ...lines] : lines} height={250} format={charge ? percent : W} axis={charge ? undefined : kW} lo={charge ? 0 : undefined} hi={charge ? 100 : undefined} zero={!charge} legend="inverters" />
+    {lines && <Without what="This is" names={got!.missing} />}
   </Panel>;
 }
 
@@ -105,16 +111,17 @@ interface Whole { at: number; end: number; today: boolean; /** By inverter, in t
 function Energy({ systems }: { systems: System[] }) {
   const { clock } = useHere(), names = Object.keys(KWH).filter(n => systems.some(s => s.driver.energy[KWH[n]!]));
   const [picked, pick] = useState(names[0] ?? ""), [by, setBy] = useState<"Days" | "Months">("Days"), key = KWH[picked]!;
-  const days = useLoad(async (): Promise<Whole[]> => {
+  const got = useLoad(async (): Promise<{ days: Whole[]; missing: string[] }> => {
     const t = now(), today = clock.midnight(t), first = Math.min(...systems.map(s => s.since)), ends: number[] = [];
     for (let d = first; d < today; d = clock.addDays(d, 1)) ends.push(clock.addDays(d, 1));
     const each = await Promise.all(systems.map(async s => {
       const mine = ends.filter(end => end > s.since);
       const [past, so] = await Promise.all([s.source.days(mine).catch(nothing), s.source.energy(Math.max(60, t - today), t).catch(nothing)]);
-      return { so, on: (end: number): Energies | null => !past || end <= s.since || past.unusable.has(end) ? null : Object.fromEntries(ENERGIES.flatMap(e => { const v = past.energy[e].get(end); return v == null ? [] : [[e, v]]; })) };
+      return { so, failed: !past || !so, on: (end: number): Energies | null => !past || end <= s.since || past.unusable.has(end) ? null : Object.fromEntries(ENERGIES.flatMap(e => { const v = past.energy[e].get(end); return v == null ? [] : [[e, v]]; })) };
     }));
-    return [...ends.map(end => ({ at: clock.addDays(end, -1), end, today: false, energy: each.map(x => x.on(end)) })), { at: today, end: clock.addDays(today, 1), today: true, energy: each.map(x => x.so) }];
-  }, [], 900);
+    return { missing: systems.filter((_, i) => each[i]!.failed).map(s => s.config.name),
+      days: [...ends.map(end => ({ at: clock.addDays(end, -1), end, today: false, energy: each.map(x => x.on(end)) })), { at: today, end: clock.addDays(today, 1), today: true, energy: each.map(x => x.so) }] };
+  }, [], 900), days = got?.days;
   if (!names.length) return null;
 
   const add = (list: Whole[]) => systems.map((_, i) => plus(list.map(d => d.energy[i]?.[key])));
@@ -133,5 +140,6 @@ function Energy({ systems }: { systems: System[] }) {
       <tbody>{shown.map(x => <tr key={x.s.config.id}><td>{x.s.config.name}</td>{spans.map(([name, v]) => <td key={name}>{kwh(v[x.i])}</td>)}</tr>)}
         <tr className="sum"><td>{ALL}</td>{spans.map(([name, v]) => <td key={name}>{kwh(plus(v))}</td>)}</tr></tbody>
     </table></div>}
+    {got && <Without what="Some of this is" names={got.missing} />}
   </Panel>;
 }
