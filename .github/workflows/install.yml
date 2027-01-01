@@ -8,6 +8,8 @@ on:
     paths:
       - install/**
       - reader/**
+      - control/**
+      - proxmox/**
       - .github/workflows/install.yml
 
 permissions:
@@ -37,6 +39,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m unittest discover -s reader/tests -v
+      - run: python3 -m unittest discover -s control/tests -v
+      - run: python3 -m unittest discover -s proxmox/tests -v
+      - run: shellcheck --severity=warning proxmox/*.sh
+      - run: kubectl kustomize control >/dev/null
 
   docker:
     # GitHub's own, which has Docker, systemd and a serial port.

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "growatt-weak-grid",
+    "name": "Keep the Growatt off a weak grid",
+    "scope": 1,
+    "wait": 1,
+    "on": false,
+    "root": {
+      "id": "grid", "ask": "gridVolts", "op": "above", "value": 200,
+      "yes": {
+        "id": "quiet", "ask": "loadPower", "op": "below", "value": 600,
+        "yes": { "id": "back", "do": "set", "setting": "output_source_priority", "to": "Solar/Battery/Utility" },
+        "no": { "id": "leave", "do": "nothing" }
+      },
+      "no": { "id": "away", "do": "set", "setting": "output_source_priority", "to": "Solar/Battery/Utility" }
+    }
+  }
+]

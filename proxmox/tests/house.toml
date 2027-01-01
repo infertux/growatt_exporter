@@ -1,0 +1,38 @@
+# A house for the tests: a Growatt with two batteries, and an SRNE.
+battery_metrics_port = 9106
+
+[mqtt]
+broker = "127.0.0.1"
+port = 1883
+user = "solar"
+password_file = "/etc/solar-mqtt.pass"
+prefix = "solar_assistant"
+discovery = "homeassistant"
+
+[container]
+id = 120
+address = "192.168.1.50/24"
+gateway = "192.168.1.1"
+nameserver = "192.168.1.1"
+bridge = "vmbr0"
+storage = "local-lvm"
+
+[[inverter]]
+number = 1
+usb = "serial:0123456789abcdef"
+metrics_port = 9105
+battery_kwh = 5.1
+feeds_servers = true
+
+[[inverter]]
+number = 2
+make = "srne"
+usb = "port:pci-0000:00:14.0-usb-0:2:1.0"
+metrics_port = 9107
+battery_kwh = 7.2
+feeds_servers = true
+
+[[battery]]
+inverter = 1
+usb = "chip:1a86:7523"
+packs = 2

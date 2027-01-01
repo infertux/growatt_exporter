@@ -1,0 +1,11 @@
+# The service's files as a ConfigMap, solar-control, for a Deployment of your own: README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: solar-control
+    files:
+      - solar_settings.py
+      - automations.py
+      - automations.json
+    options:
+      disableNameSuffixHash: true

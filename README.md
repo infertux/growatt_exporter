@@ -1,10 +1,12 @@
 # inverter-view
 
-See what your solar inverters and batteries are doing, now and over time. There are three parts:
+See what your solar inverters and batteries are doing, now and over time. The parts:
 
 - [**Solar page**](#solar-page): a web page of your readings.
 - [**reader**](reader): reads Growatt SPF and SRNE inverters and SRNE batteries over USB, for the page, Prometheus and Home Assistant. Python, with nothing to install.
-- [**growatt_exporter**](#growatt_exporter): works without the other two. A small C program that reads a Growatt inverter for Prometheus and Home Assistant. This repo is a fork of [infertux/growatt_exporter](https://github.com/infertux/growatt_exporter), where it comes from.
+- [**control**](control): changes the inverters' settings from the page, and runs its automations.
+- [**proxmox**](proxmox): runs the readers in a Proxmox container, for any number of inverters and batteries.
+- [**growatt_exporter**](#growatt_exporter): works without the others. A small C program that reads a Growatt inverter for Prometheus and Home Assistant. This repo is a fork of [infertux/growatt_exporter](https://github.com/infertux/growatt_exporter), where it comes from.
 
 ## Run it
 

@@ -100,7 +100,7 @@ With `control`, each inverter gets a Settings page, and All gets one with every 
 | `GET settings/change` | 200 when signed in, 401 when not |
 | `POST settings/change` with `{"inverter": 2, "setting": "...", "value": "..."}` | 200 once the inverter reports the new value, or `{"error": "why not"}` |
 
-The system needs its `inverter` number. An example for our reader over MQTT is [solar_settings.py](https://github.com/eduuh/homelab/tree/main/cluster/monitoring/solar-settings) in eduuh/homelab.
+The system needs its `inverter` number. [control](../control/README.md) is that service, for our reader over MQTT.
 
 ### Automations
 A page of decisions: a question about a reading, with a yes and a no that each lead to another question or to something
@@ -112,8 +112,7 @@ and says what they did. Each has to be turned on, and Automate on the settings p
 Without it, as in the demo, they are examples in the browser that change nothing.
 
 `src/core/flow.ts` has the rules, so that the page can show what a flow would do. The service has the same ones, in
-[automations.py](https://github.com/eduuh/homelab/tree/main/cluster/monitoring/solar-settings) in eduuh/homelab: change
-them together. Its `GET {url}` has `automations` with `version`, `flows` and `log`, and `POST {url}/change` takes
+[automations.py](../control/automations.py): change them together. Its `GET {url}` has `automations` with `version`, `flows` and `log`, and `POST {url}/change` takes
 `{"automations": {"version", "flows"}}`. There a flow's `scope` is `"each"` or the inverter's number. A flow names readings
 and settings, never a make. When a reading it needs is missing or old, it does nothing.
 

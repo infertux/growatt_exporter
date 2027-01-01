@@ -1,0 +1,63 @@
+# Copy to solar.toml and change what differs in your house. Lines after a # are choices.
+
+# Where Prometheus finds each battery's own readings.
+battery_metrics_port = 9106
+
+[mqtt]
+# "127.0.0.1" installs a broker in the container. With any other address that broker is
+# used, and must already know the user and password below.
+broker = "127.0.0.1"
+port = 1883
+user = "solar"
+# On Proxmox, holding only the password.
+password_file = "/etc/solar-mqtt.pass"
+# The first part of every topic. Solar Assistant's own, so that what was made for it works.
+prefix = "solar_assistant"
+# What Home Assistant listens to for new devices. This is its default.
+discovery = "homeassistant"
+
+[container]
+# An LXC id and an address that nothing else has.
+id = 120
+address = "192.168.1.50/24"
+gateway = "192.168.1.1"
+nameserver = "192.168.1.1"
+bridge = "vmbr0"
+storage = "local-lvm"
+
+# One [[inverter]] for each inverter: a Growatt SPF, or with make = "srne" an SRNE of one
+# phase and one PV input.
+# `deploy.sh --list solar.toml` shows the usb of every cable plugged in.
+# usb, how a cable is told from the others:
+#   serial:<serial>    its own serial number, in whichever port it is
+#   port:<ID_PATH>     the port it is in, for a cable without a serial number of its own
+#   chip:<vid>:<pid>   any cable with this chip that no other line here asks for
+
+[[inverter]]
+number = 1
+usb = "serial:0123456789abcdef"
+metrics_port = 9105
+battery_kwh = 5.1
+# Whether your servers can be on it. Only for a program of yours that shuts them down when its
+# battery is nearly flat: solar_config.py guard-env. At least one must be true.
+feeds_servers = true
+
+# [[inverter]]
+# number = 2
+# make = "srne"
+# usb = "port:pci-0000:00:14.0-usb-0:3:1.0"
+# metrics_port = 9107
+# battery_kwh = 0          # it shares the batteries of another inverter
+# feeds_servers = false
+
+# One [[battery]] for each battery cable: SRNE batteries. An inverter can have any number,
+# or none. packs: how many batteries are linked together and read over this cable.
+[[battery]]
+inverter = 1
+usb = "chip:1a86:7523"
+packs = 2
+
+# [[battery]]
+# inverter = 1
+# usb = "port:pci-0000:00:14.0-usb-0:4:1.0"
+# packs = 1
