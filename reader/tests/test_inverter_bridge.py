@@ -827,6 +827,45 @@ class Container(unittest.TestCase):
         self.assertEqual(bridge.step(0), 0)
         self.assertIn("inverter_up 1", bridge.metrics.render())
 
+    def test_settings_that_cannot_be_read_do_not_hold_up_the_readings(self):
+        class NoThird(FakePort):
+            def exchange(self, message, length):
+                return b"" if message[1:4] == bytes([3, 0, 90]) else super().exchange(message, length)
+
+        broker = FakeBroker()
+        bridge = ib.MetricsBridge(NoThird, lambda: ib.Mqtt("127.0.0.1", broker.port, "user", "secret", "test"), 5.1, ib.Metrics())
+        self.assertEqual(bridge.step(0), 1)
+        self.assertIn("inverter_up 1", bridge.metrics.render())
+        bridge.mqtt.sock.shutdown(socket.SHUT_WR)
+        broker.join(5)
+        self.assertIn(("test/battery_1/state_of_charge/state", "19"), broker.published)
+
+    def test_readings_are_as_old_as_they_are_not_as_the_settings(self):
+        """An SRNE that goes silent after its readings."""
+        metrics, seen = ib.Metrics(), []
+
+        class Dead(SrnePort):
+            def exchange(self, message, length):
+                start = struct.unpack(">H", message[2:4])[0]
+                if start >= 0xE000:
+                    seen.append((start, metrics.read_at, metrics.messages))
+                    return b""
+                return super().exchange(message, length)
+
+        bridge = ib.MetricsBridge(Dead, None, 7.2, metrics, make=ib.MAKES["srne"])
+        self.assertEqual(bridge.step(0), 1)
+        self.assertEqual(len(seen), 6)  # one register, and not five of them twelve times
+        self.assertEqual({(at, messages) for _, at, messages in seen}, {(metrics.read_at, 1)})
+        self.assertEqual(metrics.messages, 1)
+
+    def test_settings_are_read_again_at_once_after_a_command(self):
+        bridge = ib.MetricsBridge(FakePort, None, 5.1, ib.Metrics())
+        bridge.obey = lambda: True
+        bridge.make = ib.Make(ib.GROWATT.maker, ib.GROWATT.read, lambda port: ib.read(SrnePort({}), 3, 0, 1), None, {})
+        self.assertEqual(bridge.step(1), 0)
+        bridge.obey = lambda: False
+        self.assertEqual(bridge.step(0), 1)
+
     def test_works_without_mqtt(self):
         bridge = ib.MetricsBridge(FakePort, None, 5.1, ib.Metrics())
         self.assertEqual(bridge.step(0), 1)

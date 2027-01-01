@@ -484,11 +484,17 @@ def battery_linked(port):
     return not memory["unlinked"]
 
 
+class Silent(ModbusError):
+    """Not one usable answer, so asking for other registers is pointless now."""
+
+
 def steady(port, register):
     """A register of an SRNE that can be relied on: three answers agree, or one agrees with
     what was relied on before."""
     trusted, seen = vars(port).setdefault("trusted", {}), Counter()
-    for _ in range(12):
+    for attempt in range(12):
+        if attempt == 6 and not seen:  # with one answer in five damaged, six in a row is not that
+            raise Silent(f"no answer from {register:04X}")
         try:
             value = read(port, READ_HOLDING, register, 1, tries=1, ask=request)[0]
         except Refused:
@@ -562,6 +568,10 @@ def read_srne_settings(port):
     }.items():
         try:
             settings.update(decode(steady(port, register)))
+        except Silent:
+            if not settings:
+                raise
+            break  # each of the others would take as long
         except ModbusError:
             pass
     return settings
@@ -857,6 +867,11 @@ class Metrics:
             self.messages += 1
             self.read_at = time.monotonic()
 
+    def add(self, settings):
+        """Next to the readings, whose age this does not change."""
+        with self.lock:
+            self.values = {**self.values, **settings}
+
     def render(self):
         with self.lock:
             values, counters, read_at = self.values, self.counters, self.read_at
@@ -989,11 +1004,16 @@ class Bridge:
                     break
         return bool(commands)
 
-    def publish(self, values, settings=None):
-        """Returns False when the broker is away; the next round reconnects.
+    def read_settings(self):
+        """Apart from the readings and after them: a setting that cannot be read must not hold those up."""
+        try:
+            return self.make.settings(self.port)
+        except ModbusError as exc:
+            print(f"settings: {exc}", flush=True)
+            return None
 
-        `settings` go out with the readings but are not announced as sensors.
-        """
+    def publish(self, values):
+        """Returns False when the broker is away; the next round reconnects."""
         try:
             if self.mqtt is None:
                 self.mqtt = self.connect()
@@ -1004,7 +1024,15 @@ class Bridge:
                 if self.control:
                     self.mqtt.accept_commands()
                 print("connected to the broker", flush=True)
-            for topic, value in {**values, **(settings or {})}.items():
+            return self.send(values)
+        except OSError as exc:
+            self.lost_broker(exc)
+            return False
+
+    def send(self, values):
+        """On the connection there is. Nothing is announced: settings are no sensors."""
+        try:
+            for topic, value in values.items():
                 self.mqtt.publish(f"{topic}/state", value)
             self.mqtt.keep_alive()
             return True
@@ -1019,9 +1047,11 @@ class Bridge:
             try:
                 asked = self.obey()
                 values = self.count(self.make.read(self.port)[0])
-                settings = self.make.settings(self.port) if asked or count % self.SETTINGS_EVERY == 0 else {}
-                if self.publish(values, settings):
-                    good, count = time.monotonic(), count + 1
+                if self.publish(values):
+                    good = time.monotonic()
+                    settings = self.read_settings() if asked or count % self.SETTINGS_EVERY == 0 else {}
+                    # After a command someone waits for them, so they are asked for again at once.
+                    count = 0 if settings is None and asked or not self.send(settings or {}) else count + 1
                 else:
                     count = 0  # so the settings go out again on reconnecting
             except ModbusError as exc:
@@ -1050,7 +1080,9 @@ class MetricsBridge(Bridge):
             asked = self.obey()
             values, counters = self.make.read(self.port)
             values = self.count(values)
-            settings = self.make.settings(self.port) if asked or count % self.SETTINGS_EVERY == 0 else {}
+            self.metrics.update(values, counters)
+            sent = self.connect is None or self.publish(values)
+            settings = self.read_settings() if asked or count % self.SETTINGS_EVERY == 0 else {}
         except ModbusError as exc:
             print(f"inverter: {exc}", flush=True)
             return count
@@ -1060,10 +1092,13 @@ class MetricsBridge(Bridge):
                 self.port.close()
                 self.port = None
             return 0
-        self.metrics.update({**values, **settings}, counters)
-        if self.connect is None or self.publish(values, settings):
-            return count + 1
-        return 0  # so the settings go out again on reconnecting
+        if settings:
+            self.metrics.add(settings)
+            sent = sent and (self.connect is None or self.send(settings))
+        if not sent:
+            return 0  # so the settings go out again on reconnecting
+        # After a command someone waits for them, so they are asked for again at once.
+        return 0 if settings is None and asked else count + 1
 
     def run(self):
         count = 0
