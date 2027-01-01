@@ -7,7 +7,7 @@ import { Chip, Panel, Part, tint } from "../components/ui";
 import { barsOf, energyLegend, harvest } from "./power";
 
 type Total = Energy | "free";
-const TOTALS: [key: Total, name: string, colour: Colour][] = [["used", "Used", "house"], ["solar", "Solar made", "solar"], ["grid", "From grid", "grid"], ["into", "Into battery", "battery"], ["out", "Out of battery", "battery"], ["free", "Without grid", "ink-2"]];
+const TOTALS: [key: Total, name: string, colour: Colour][] = [["used", "Used", "house"], ["solar", "Solar made", "solar"], ["grid", "From grid", "grid"], ["into", "Into battery", "battery"], ["out", "From battery", "battery"], ["free", "Without grid", "ink-2"]];
 /* More sun and less grid are good; what goes through the battery is neither. */
 const GOOD: Partial<Record<Total, 1 | -1>> = { solar: 1, free: 1, used: -1, grid: -1 };
 const STEP = 900;

@@ -1,5 +1,5 @@
 import { DAY } from "../core/time";
-import { ADDED, ENERGIES, type Energies, type Energy, type Metric, type Pack, type PackReading, type Point, type Reading, type Readings, type Source } from "../core/types";
+import { ADDED, ENERGIES, WAYS, reports, type Energies, type Energy, type Metric, type Pack, type PackReading, type Point, type Reading, type Readings, type Source } from "../core/types";
 import type { SourceContext, SourceKind } from ".";
 
 type Result = { metric: Record<string, string>; value: [number, string]; values: [number, string][] }[];
@@ -23,6 +23,14 @@ export function queries({ driver, batteries, outVolts, fullAt, parallel, inverte
   /* Averages, as one inverter can have two series for a moment while its exporter restarts. */
   const together = (id: Reading, q: string) => !parallel || !ADDED.has(id) ? `avg(${q})` : driver.parallelLabel ? `sum(avg(${q}) by (${driver.parallelLabel}))` : `sum(${q})`;
   const of = (id: Reading) => driver.metrics[id]!;
+  /* One way of the battery. Cut at zero reading by reading and only then averaged: an average over hours that
+     hold both would take the one from the other. */
+  const mean = (id: Reading, seconds: number) => {
+    const way = WAYS[id];
+    if (!way) return `${together(id, `avg_over_time(${name(of(id))}[${seconds}s])`)}${times(of(id))}`;
+    const m = of("batteryPower"), every = Math.max(30, Math.min(300, Math.round(seconds / 60)));
+    return together(id, `avg_over_time(clamp_min(${name(m)} * ${scale(m) * way}, 0)[${seconds}s:${every}s])`);
+  };
   /* The most of the sum is not the sum of the mosts. So: the most of each within a minute, added up. */
   const top = (f: "max" | "tmax", id: Reading, seconds: number) => parallel && ADDED.has(id) ? `${f}_over_time(${together(id, `max_over_time(${name(of(id))}[1m])`)}[${seconds}s:1m])` : `max(${f}_over_time(${name(of(id))}[${seconds}s]))`;
   const load = name(driver.metrics.loadPower), volts = driver.metrics.gridVolts, charge = driver.metrics.charge;
@@ -39,8 +47,8 @@ export function queries({ driver, batteries, outVolts, fullAt, parallel, inverte
     latest: all(Object.entries(driver.metrics).map(([id, m]) => [id, `${together(id, name(m!))}${times(m!)}`])),
     age: `min(time() - timestamp(${load}))`,
     moving: driver.heartbeat && `sum(increase(${pick(driver.heartbeat)}[3m]))`,
-    series: (id: Reading, step: number) => `${together(id, `avg_over_time(${name(of(id))}[${step}s])`)}${times(of(id))} unless ${stuck(Math.max(step, 3600))}`,
-    average: (id: Reading, seconds: number) => `${together(id, `avg_over_time(${name(of(id))}[${seconds}s])`)}${times(of(id))}`,
+    series: (id: Reading, step: number) => `${mean(id, step)} unless ${stuck(Math.max(step, 3600))}`,
+    average: mean,
     peak: (id: Reading, seconds: number) => `${top("max", id, seconds)}${times(of(id))}`,
     peakAt: (id: Reading, seconds: number) => top("tmax", id, seconds),
     // Sums of five-minute steps rather than increase(). All counters in one query: the store answers few at a time.
@@ -94,7 +102,7 @@ export const victoriaMetrics: SourceKind = {
       if (query) for (const [a, b] of daily(ends)) for (const [k, points] of Object.entries(await ranges(query, a, b, DAY))) (out[k] ??= []).push(...points);
       return out;
     }
-    const has = (id: Reading) => driver.metrics[id] != null;
+    const has = (id: Reading) => reports(driver, id);
 
     return {
       async latest() {

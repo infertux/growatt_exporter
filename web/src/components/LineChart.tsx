@@ -18,7 +18,7 @@ interface Props extends Span {
   lo?: number; hi?: number;
   /** Fill under every line, or under the one with this name. */
   area?: boolean | string;
-  /** Always show zero. */
+  /** Always show zero. It is the floor when nothing is below it. */
   zero?: boolean;
   /** One dot per point and no line. */
   dots?: boolean;
@@ -40,7 +40,7 @@ export function LineChart({ series, height, t0, t1, step, format, axis, lo, hi, 
 
   const ends = zero ? [0] : [];
   let a = lo ?? all.reduce((x, v) => Math.min(x, v), ends[0] ?? Infinity), b = hi ?? all.reduce((x, v) => Math.max(x, v), ends[0] ?? -Infinity);
-  if (lo == null) a -= (b - a) * .08;
+  if (lo == null && !(zero && a === 0)) a -= (b - a) * .08;
   if (hi == null) b += (b - a || 1) * .08;
   const x = (t: number) => LEFT + (t - t0) / (t1 - t0) * (width - LEFT - RIGHT), y = scaleY(height, a, b), foot = y(Math.max(a, Math.min(b, 0)));
 
@@ -55,7 +55,7 @@ export function LineChart({ series, height, t0, t1, step, format, axis, lo, hi, 
     return { x: x(at), rows: near.map(n => n.row), head: step >= DAY ? clock.format(at - 1, { weekday: "short", ...DM }) : clock.format(at, { ...DM, ...HM }) };
   };
   const label = shown.flatMap(s => { const v = s.points.map(p => p[1]); return v.length ? [`${s.name}: lowest ${format(v.reduce((m, x) => Math.min(m, x)), s.name)}, highest ${format(v.reduce((m, x) => Math.max(m, x)), s.name)}, last ${format(v.at(-1)!, s.name)}.`] : []; }).join(" ");
-  return <Plot label={label} box={box} width={width} height={height} lo={a} hi={b} count={count ?? (height > 200 ? 5 : 4) + (zero ? 2 : 0)} axis={axis ?? (v => format(v, ""))} tipAt={tipAt}
+  return <Plot label={label} box={box} width={width} height={height} lo={a} hi={b} count={count ?? (height > 200 ? 5 : 4) + (zero && a < 0 ? 2 : 0)} axis={axis ?? (v => format(v, ""))} tipAt={tipAt}
     under={bands.filter(z => on(legend, z.name) && z.to > t0 && z.from < t1).map((z, i) => {
       const from = x(Math.max(t0, z.from)), to = x(Math.min(t1, z.to));
       return <rect key={i} x={from} y={TOP} width={to - from} height={height - TOP - BOTTOM} fill={css(z.colour)} opacity={z.opacity} />;

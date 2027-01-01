@@ -29,7 +29,13 @@ export type Reading = CoreReading | (string & {});
 export type Readings = Partial<Record<Reading, number>>;
 
 /** What inverters working in parallel each carry a part of. The rest, such as volts, they share. */
-export const ADDED: ReadonlySet<Reading> = new Set(["loadPower", "loadApparent", "solarPower", "solarPower1", "solarPower2", "gridPower", "batteryPower", "batteryAmps", "batteryFromGrid"]);
+export const ADDED: ReadonlySet<Reading> = new Set(["loadPower", "loadApparent", "solarPower", "solarPower1", "solarPower2", "gridPower", "batteryPower", "fromBattery", "intoBattery", "batteryAmps", "batteryFromGrid"]);
+
+/** The two ways of batteryPower, each its own reading that is never below zero: people should not have to know what a
+    minus means. A source makes them from batteryPower, by these signs, before it averages. */
+export const WAYS: Partial<Record<Reading, 1 | -1>> = { fromBattery: -1, intoBattery: 1 };
+/** Whether this inverter reports it. */
+export const reports = (driver: InverterDriver, id: Reading) => driver.metrics[WAYS[id] ? "batteryPower" : id] != null;
 
 /** Counters in kWh that only go up, or restart from 0. */
 export const ENERGIES = ["used", "solar", "grid", "into", "out"] as const;
@@ -91,7 +97,7 @@ export interface Latest { readings: Readings; age: number | null; stopped: boole
 /** Where readings come from. To read something other than VictoriaMetrics, write one of these. */
 export interface Source {
   latest(): Promise<Latest>;
-  /** Averages, one per step. A point stands at the end of its step. Stretches that are no real reading are left out. */
+  /** Averages, one per step. Answers the two in WAYS too. A point stands at the end of its step. Stretches that are no real reading are left out. */
   series(id: Reading, span: Span): Promise<Point[]>;
   average(id: Reading, seconds: number, at?: number): Promise<number | null>;
   /** The highest value over the seconds before `at`, and when it was. */

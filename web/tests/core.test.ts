@@ -108,6 +108,7 @@ group("several inverters under the same topics", () => {
 
 group("facts", () => {
   it("fills in readings, and a dash for what is missing", () => expect(fill("{a|W|0} ({b|%|0}), {c|V|1}", { a: 12.4, b: 3 })).toBe("12 W (3%), –"));
+  it("never shows a minus for the battery", () => expect([-12.34, 12.34, -.04].map(batteryAmps => fill("{batteryAmps|A|1}", { batteryAmps }))).toEqual(["12.3 A in use", "12.3 A charging", "0.0 A"]));
 });
 
 group.each(drivers.map(d => [d.id, d] as const))("driver %s", (_, driver) => {
@@ -123,6 +124,12 @@ group("queries", () => {
   it("scales, and turns a sign round", () => {
     expect(make({ batteryPower: { metric: 'watts{unit="2"}', scale: -1 } }).average("batteryPower", 900)).toBe('avg(avg_over_time(watts{unit="2"}[900s])) * -1');
     expect(make({}).energy!(900)).toBe('union(label_set(sum(sum_over_time((delta(used_wh[5m]) >= 0 < 3000)[900s:5m])) * 0.001, "r", "used"))');
+  });
+  it("cuts the battery into its two ways before averaging, whichever sign the store has", () => {
+    const q = make({ batteryPower: { metric: "watts", scale: -1 } });
+    expect(q.average("fromBattery", 300)).toBe("avg(avg_over_time(clamp_min(watts * 1, 0)[300s:30s]))");
+    expect(q.average("intoBattery", DAY)).toBe("avg(avg_over_time(clamp_min(watts * -1, 0)[86400s:300s]))");
+    expect(make({ batteryPower: "watts" }, { parallel: true }).average("fromBattery", 300)).toBe("sum(avg(avg_over_time(clamp_min(watts * -1, 0)[300s:30s])) by (topic))");
   });
   it("picks one system out of a store of several", () => {
     const q = make({ gridVolts: 'volts{phase="1"}' }, { options: { type: "victoria-metrics", match: { site: "workshop" } } });

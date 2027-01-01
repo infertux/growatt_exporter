@@ -55,7 +55,7 @@ export function Totals() {
     return <><Part percent={n} colour="good" />{n}%</>;
   };
   const full = (r: Line) => by === "Months" ? r.fullDays ? `${r.fullDays} ${r.fullDays === 1 ? "day" : "days"}` : "–" : r.full === undefined ? "–" : r.full === null ? "Yes" : hour(r.full);
-  const HEAD: Record<Energy, string> = { used: "Used", solar: "Solar made", grid: "From grid", into: "Into battery", out: "Out of battery" };
+  const HEAD: Record<Energy, string> = { used: "Used", solar: "Solar made", grid: "From grid", into: "Into battery", out: "From battery" };
 
   return <>
     <div className="top" style={{ margin: "20px 0 12px" }}><Choices names={["Days", "Months"] as const} value={by} onChange={n => setBy(n)} /></div>

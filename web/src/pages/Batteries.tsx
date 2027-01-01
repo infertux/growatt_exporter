@@ -1,11 +1,15 @@
-import { W, percent, useHere, useLoad, type Colour, type Pack, type PackReading } from "../core";
+import { useState } from "react";
+import { W, percent, wayOf, useHere, useLoad, type Colour, type Pack, type PackReading } from "../core";
 import { Legend } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
-import { Chip, Facts, Panel, Part, css } from "../components/ui";
+import { Chip, Choices, Facts, Panel, Part, css } from "../components/ui";
 import { LINES as COLOURS, lastDay } from "./power";
 
 /* A fifth pack has a panel and no line. */
 const colourOf = (i: number) => COLOURS[i] ?? "ink-2";
+/* What a battery gives and what it takes are never on one chart, so neither has to be below zero. */
+const WAY = { "In use": -1, Charging: 1 } as const;
+type Way = keyof typeof WAY;
 /* The inverter measures the same current at its end, so the two should agree. It lags by
    several seconds after a change, so averages are compared, and this far apart is fine. */
 const COMPARE: { name: string; pack: PackReading; inverter: string; unit: string; digits: number; sum?: boolean; apart?(v: number): number }[] = [
@@ -16,7 +20,7 @@ const COMPARE: { name: string; pack: PackReading; inverter: string; unit: string
 ];
 
 export function Batteries() {
-  const { system: { source } } = useHere();
+  const { system: { source } } = useHere(), [way, setWay] = useState<Way>("In use");
   const packs = useLoad(() => source.packs(), [], 15);
   const sides = useLoad(async () => ({ packs: await source.packAverages(), inverter: await Promise.all(COMPARE.map(c => source.average(c.inverter, 300))) }), [], 15);
   const ids = packs?.map(p => p.id).slice(0, COLOURS.length).join(" ") ?? "";
@@ -32,7 +36,7 @@ export function Batteries() {
     const mine = values.length ? c.sum ? total : total / values.length : null, theirs = sides?.inverter[i] ?? null, apart = mine != null && theirs != null ? Math.abs(mine - theirs) : null;
     return { ...c, mine, theirs, gap: apart, off: apart == null || !c.apart ? null : apart > c.apart(theirs!) };
   });
-  const off = rows.filter(r => r.off).map(r => r.name.toLowerCase()), show = (v: number | null, c: (typeof COMPARE)[number]) => v == null ? "–" : v.toFixed(c.digits) + c.unit;
+  const off = rows.filter(r => r.off).map(r => r.name.toLowerCase()), amount = (v: number | null, c: (typeof COMPARE)[number]) => v == null ? "–" : Math.abs(v).toFixed(c.digits) + c.unit, show = (v: number | null, c: (typeof COMPARE)[number]) => v != null && c.sum ? wayOf(v, amount(v, c)) : amount(v, c);
   const verdict = up.length < packs.length ? "A battery is missing, so the two sides cannot be compared." : rows.some(r => r.gap == null) ? "One side has no readings, so they cannot be compared."
     : off.length ? `They disagree on ${off.join(" and ")}. After a change in load that passes; if it stays, one of the two is wrong or something else is connected to the batteries.` : "They agree.";
   const legend = packs.slice(0, COLOURS.length).map((p, i) => [`Battery ${p.id}`, colourOf(i), ...i ? ["dash"] : []] as [string, Colour, "dash"?]);
@@ -41,11 +45,12 @@ export function Batteries() {
     <div className="grid two">{packs.map((p, i) => <OnePack key={p.id} pack={p} colour={colourOf(i)} />)}</div>
     <Panel title="Batteries together, against the inverter">
       <div className="scroll" role="region" tabIndex={0} aria-label="Batteries against the inverter"><table><thead><tr><th>Last 5 minutes</th><th>Batteries</th><th>Inverter</th><th>Apart</th></tr></thead>
-        <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{show(r.mine, r)}</td><td>{show(r.theirs, r)}</td><td>{r.off != null && <Chip colour={r.off ? "bad" : "good"}>{r.off ? "✕" : "✓"}</Chip>}{show(r.gap, r)}</td></tr>)}</tbody></table></div>
+        <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{show(r.mine, r)}</td><td>{show(r.theirs, r)}</td><td>{r.off != null && <Chip colour={r.off ? "bad" : "good"}>{r.off ? "✕" : "✓"}</Chip>}{amount(r.gap, r)}</td></tr>)}</tbody></table></div>
       <p className="note">{sides && verdict}</p>
     </Panel>
     <div className="grid two">
-      <Panel title="Current, charging above zero" side={<Legend name="packs" entries={legend} />}><LineChart {...span} series={day?.amps} height={190} format={v => `${v.toFixed(1)} A`} axis={v => `${v} A`} zero legend="packs" /></Panel>
+      <Panel title={`Current, ${way.toLowerCase()}`} side={<Legend name="packs" entries={legend} />}><Choices names={Object.keys(WAY) as Way[]} value={way} onChange={n => setWay(n)} />
+        <LineChart {...span} series={day?.amps.map(s => ({ ...s, points: s.points.map(([t, v]): [number, number] => [t, Math.max(0, v * WAY[way])]) }))} height={190} format={v => `${v.toFixed(1)} A`} axis={v => `${v} A`} zero legend="packs" /></Panel>
       <Panel title="Charge" side={<Legend name="packs" entries={legend} />}><LineChart {...span} series={day?.charge} height={190} format={percent} lo={0} hi={100} legend="packs" /></Panel>
     </div>
   </div>;
