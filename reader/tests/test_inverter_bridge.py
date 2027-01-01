@@ -88,7 +88,7 @@ class Protocol(unittest.TestCase):
 
 # Made up, not read off an inverter: on solar with the battery helping, the grid there but idle.
 SRNE = {
-    0x0100: (48, 264, 0x10000 - 105, 250, 0, 0, 0, 1720, 52, 894, 0, 0, 0, 0, 0),
+    0x0100: (48, 264, 105, 250, 0, 0, 0, 1720, 52, 894, 0, 0, 0, 0, 0),
     0x0212: (3850, 2391, 0, 4998, 2301, 40, 5001, 52, 0, 1160, 1190, 0, 0, 29),
     0x0220: (356, 412, 398),
     0xE204: (2,), 0xE20F: (3,), 0xE00F: (100 << 8 | 20,), 0xE01F: (30,),
@@ -132,7 +132,7 @@ class Srne(unittest.TestCase):
         self.assertEqual({function for function, _, _ in port.asked}, {3})
 
     def test_charging_from_the_grid(self):
-        regs = {**SRNE, 0x0100: (48, 264, 200, *SRNE[0x0100][3:])}
+        regs = {**SRNE, 0x0100: (48, 264, 0x10000 - 200, *SRNE[0x0100][3:])}
         regs[0x0212] = (3850, 2391, 70, *SRNE[0x0212][3:12], 200, 29)
         got, _ = ib.read_srne(SrnePort(regs))
         self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (20.0, 528))
@@ -159,11 +159,17 @@ class Srne(unittest.TestCase):
         self.assertEqual(ib.read_srne(port)[0], ib.read_srne(SrnePort())[0])
         self.assertEqual(len(port.asked), 5)
 
-    def test_measured_while_discharging(self):
+    def test_measured_while_charging_from_the_grid(self):
+        regs = {**SRNE, 0x0100: (70, 277, 64543, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2416)}
+        regs[0x0212] = (4365, 2268, 120, 5029, 2260, 120, 5029, 0, 0, 3, 3, 0, 966, 0)
+        got, _ = ib.read_srne(SrnePort(regs))
+        self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (99.3, 2751))
+
+    def test_measured_with_nothing_to_charge_from(self):
         regs = {**SRNE, 0x0100: (100, 265, 65493, 0, 0, 0, 0, 1641, 0, 0, 0, 0, 0, 0, 0)}
         regs[0x0212] = (4227, 0, 0, 0, 2299, 8, 5000, 0, 0, 0, 0, 0, 0, 0)
         got, _ = ib.read_srne(SrnePort(regs))
-        self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (-4.3, -114))
+        self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (0, 0))
         self.assertEqual(got["inverter_1/ac_output_voltage"], 229.9)
 
     def test_an_impossible_setting_is_left_out(self):

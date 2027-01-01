@@ -309,14 +309,15 @@ def decode_settings(regs):
 # tried on an HF2430. Where they disagree or a register is only guessed at, it is left out.
 #
 # Seen on an HF2440S130-H on 2027-01-01:
-#   - it counts charge as positive, against SRNE's document: with no sun and no grid its
-#     current was below zero while the charge fell from 100 to 92%.
+#   - it counts discharge as positive, as SRNE's document says: -99 A while the grid charged
+#     it with 97 A and its voltage and charge rose.
+#   - with no sun and no grid it still claims to charge, with about 4 A. Nothing can charge it
+#     then, so that is taken for 0.
 #   - one answer in five is damaged. Some are wrong with a right checksum: a block of only
 #     zeros, or a charge of 31881%. So each block is checked, and asked for again.
 #
-# Still to be compared with its screen: the load, which read 0 while the battery gave 100 W,
-# and the charge. Without a cable between inverter and battery the inverter estimates the
-# charge, and badly: it fell 1% every 10 seconds at 100 W.
+# Still to be compared with its screen: the load, and the charge. Without a cable between inverter and battery the inverter estimates the
+# charge, and badly: without a load it fell 1% every 10 seconds.
 
 SRNE_READS = {  # start -> how many. Longer ones run into registers that some models refuse.
     0x0100: 15,  # battery and solar
@@ -356,8 +357,10 @@ def percent(name, value):
 
 def decode_srne(regs):
     """Topic suffix -> number, from register -> value."""
-    soc, volts, current = regs[0x0100], regs[0x0101] / 10, s16(regs[0x0102]) / 10
+    soc, volts, current = regs[0x0100], regs[0x0101] / 10, -s16(regs[0x0102]) / 10
     grid_volts, solar = regs[0x0213] / 10, regs[0x0109]
+    if current > 0 and grid_volts < 50 and not solar:
+        current = 0.0
     return {
         "battery_1/current": current,
         "battery_1/power": round(volts * current),
