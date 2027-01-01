@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import sys
 import tempfile
 import time
@@ -110,12 +111,119 @@ class Engine(Case):
     def test_tries_again_and_says_so_once(self):
         self.start(flow())
         self.error = "The inverter did not confirm it."
-        self.pass_(25, 1000)
-        self.assertEqual(len(self.asked), 4)
+        self.pass_(25, 1000)  # after 5 minutes, then 10
+        self.assertEqual(len(self.asked), 3)
         self.assertEqual((len(self.told), len(self.store.log)), (1, 1))
+        self.pass_(25, 86400)  # every hour
+        self.assertAlmostEqual(len(self.asked), 3 + 24, delta=2)
+        self.assertEqual(len(self.told), 1)
         self.error = None
-        self.pass_(25, 400)
-        self.assertEqual((len(self.asked), self.store.log[-1]["ok"]), (5, True))
+        self.pass_(25, au.SLOWEST)
+        self.assertTrue(self.store.log[-1]["ok"])
+
+    def test_a_change_that_nobody_confirmed_is_not_forgotten(self):
+        self.start(flow())
+        self.pass_(50, 600)
+        self.assertEqual(self.set[1, CHARGER], "Solar only")
+
+        def lost(inverter, setting, value, who):
+            self.set[inverter, setting] = value
+            raise RuntimeError("The connection was lost while asking.")
+        self.engine.change = lost
+        self.pass_(25, 5)
+        self.assertEqual(self.set[1, CHARGER], "Solar first")
+        self.engine.change = self.change
+        self.pass_(50, 600)  # back to what it had settled on
+        self.assertEqual(self.set[1, CHARGER], "Solar only")
+
+    def test_an_old_report_is_not_believed_after_a_lost_change(self):
+        self.start(flow())
+        self.pass_(50, 600)
+        self.error = "The inverter did not confirm it."
+        self.pass_(25, 5)  # it took it, but still reports "Solar only"
+        self.error = None
+        self.pass_(50, 60)
+        self.set[1, CHARGER] = "Solar first"  # and now the truth
+        self.pass_(50, 600)
+        self.assertEqual(self.set[1, CHARGER], "Solar only")
+
+    def test_a_flickering_reading_does_not_get_around_the_limits(self):
+        self.start(flow())
+        self.error = "No."
+        for _ in range(360):
+            self.pass_(25)
+            self.pass_(50)
+        self.assertLessEqual(len(self.asked), 5)
+        self.assertEqual(len(self.told), 1)
+        self.store = au.Store(self.path)  # nor does a restart
+        before = len(self.asked)
+        self.again()
+        self.pass_(25, 60)
+        self.assertEqual(len(self.asked), before)
+
+    def test_alerts_do_not_push_the_changes_out_of_the_count(self):
+        self.start(flow(), {**alert(), "id": "other"})
+        for _ in range(au.KEEP):
+            self.store.note(at=0, ok=True, inverter=1, do="alert")
+        for _ in range(48):
+            self.pass_(25, 900)
+            self.pass_(50, 900)
+        self.assertEqual(len(self.asked), au.PER_DAY)
+        self.assertLessEqual(sum(urgent for *_, urgent in self.told), 86400 / au.REPEAT)
+
+    def test_turned_off_in_the_middle_of_a_round(self):
+        both = flow(scope="each")
+        self.start(both)
+        self.readings.hear("solar_assistant/battery_2/state_of_charge/state", "25", self.now + 5)
+
+        def change(*asked):
+            self.change(*asked)
+            self.store.replace(self.store.version, [{**both, "on": False}])
+        self.engine.change = change
+        self.pass_(25)
+        self.assertEqual(self.asked, [(1, "Solar first")])
+
+    def test_turned_on_again_it_waits_again(self):
+        self.start(flow(wait=10))
+        self.pass_(25, 300)
+        self.store.replace(1, [flow(wait=10, on=False)])
+        self.pass_(25, 3600)
+        self.store.replace(2, [flow(wait=10)])
+        self.pass_(25, 595)
+        self.assertEqual(self.asked, [])
+        self.pass_(25, 10)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_an_edit_ends_the_waiting_but_not_the_limits(self):
+        self.start(flow())
+        self.error = "No."
+        self.pass_(25, 4000)
+        before, self.error = len(self.asked), None
+        self.pass_(25, 600)
+        self.store.replace(1, [flow(name="Other")])
+        self.pass_(25, 10)
+        self.assertEqual(len(self.asked), before + 1)
+
+    def test_a_full_disk(self):
+        self.start(alert(), flow(id="b", scope=1))
+        self.store.path = os.path.join(os.path.dirname(self.path), "gone", "x.json")
+        self.pass_(25, 3600)
+        self.assertEqual(self.asked, [(1, "Solar first")])
+        self.assertEqual([title for title, *_ in self.told], ["Low, inverter 1", "Automations are not saved"])
+        with self.assertRaises(OSError):
+            self.store.replace(1, [])
+        self.assertEqual((self.store.version, len(self.store.flows)), (1, 2))
+        self.store.path = self.path
+        self.pass_(50, 600)
+        self.assertIsNone(self.store.unsaved)
+        self.assertEqual(au.Store(self.path).tries, self.store.tries)
+
+    def test_a_file_from_before_the_tries_were_kept(self):
+        self.start(flow())
+        kept = self.store.write()
+        del kept["tries"]
+        Path(self.path).write_text(json.dumps(kept), encoding="utf-8")
+        self.assertEqual((au.Store(self.path).flows, au.Store(self.path).tries), ([flow()], {}))
 
     def test_does_not_go_to_and_fro(self):
         self.start(flow())
@@ -139,6 +247,8 @@ class Engine(Case):
         self.assertEqual(len(self.told), 1)
         self.pass_(50, 60)
         self.pass_(25, 60)
+        self.assertEqual(len(self.told), 1)  # said only minutes ago
+        self.pass_(25, au.REPEAT)
         self.assertEqual(len(self.told), 2)
 
     def test_an_edit_starts_it_over_but_a_new_name_does_not(self):
@@ -232,6 +342,13 @@ class ThroughTheService(service.Service):
         self.assertEqual(self.save(bad)[0], 409)
         self.assertEqual(self.save({**bad, "on": False})[0], 200)
         self.assertEqual(self.save(flow(scope=7), version=2)[0], 503)
+
+    def test_what_cannot_be_kept_does_not_run(self):
+        self.store.path = os.path.join(os.path.dirname(self.store.path), "gone", "x.json")
+        status, found = self.save(flow())
+        self.assertEqual(status, 500)
+        self.assertIn("the old ones still run", found["error"])
+        self.assertEqual(self.store.flows, [])
 
     def test_it_reaches_the_inverter(self):
         self.assertEqual(self.save(flow())[0], 200)

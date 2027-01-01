@@ -6,7 +6,8 @@ rules so that it can show what one would do) and runs here, for every inverter b
 
 It acts once, when the answer has stayed the same for `wait` minutes, and not again until the
 answer changes. So what you change by hand stays until then. What the inverter did not take is
-tried again. Without a reading that it needs, or with an old one, it does nothing.
+tried again, less and less often. Without a reading that it needs, or with an old one, it does
+nothing.
 
 Standard library only.
 """
@@ -26,7 +27,9 @@ ASKS = (*OWN, *HOUSE, "hour", "daylight")
 SETTINGS = ("output_source_priority", "charger_source_priority", "to_grid_battery_capacity", "back_to_battery_capacity")
 FRESH = {"own": 60, "house": 180}  # seconds; an inverter is read every 5, a meter sent every 60
 EVERY = 5
-AGAIN = 300  # seconds before trying again, and at least between two changes of one setting
+AGAIN = 300  # seconds at least between two tries at one setting, whatever the answer does meanwhile
+SLOWEST = 3600  # it doubles with every try that fails, up to this
+REPEAT = 1800  # seconds at least between two of the same alert
 PER_DAY = 12  # changes of one setting of one inverter: more is a flow that goes to and fro
 KEEP = 200  # lines of the log
 
@@ -185,11 +188,13 @@ class Store:
         """first: what to start with, while there is no file."""
         self.path, self.lock = path, threading.RLock()
         self.version, self.flows, self.log, self.settled = 1, [], [], {}
+        self.tries = {}  # setting of an inverter, or alert of a flow -> see tried()
+        self.unsaved = None  # why the file is behind
         try:
             with open(path, encoding="utf-8") as file:
                 kept = json.load(file)
             self.version, self.flows = int(kept["version"]), clean(kept["flows"])
-            self.log, self.settled = list(kept["log"]), dict(kept["settled"])
+            self.log, self.settled, self.tries = list(kept["log"]), dict(kept["settled"]), dict(kept.get("tries", {}))
         except FileNotFoundError:
             self.flows = clean(first or [])
         except (ValueError, KeyError, TypeError, Wrong) as exc:
@@ -197,38 +202,92 @@ class Store:
             os.replace(path, f"{path}.broken")
             print(f"automations: the file is broken, starting without any: {exc!r}", flush=True)
 
-    def write(self):
-        new = f"{self.path}.new"
-        with open(new, "w", encoding="utf-8") as file:
-            json.dump({"version": self.version, "flows": self.flows, "log": self.log, "settled": self.settled}, file, ensure_ascii=False)
+    def write(self, **new):
+        """The file, with `new` in place of what is in memory."""
+        kept = {name: getattr(self, name) for name in ("version", "flows", "log", "settled", "tries")} | new
+        path = f"{self.path}.new"
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(kept, file, ensure_ascii=False)
             file.flush()
             os.fsync(file.fileno())
-        os.replace(new, self.path)
+        os.replace(path, self.path)
+        self.unsaved = None
+        return kept
+
+    def remember(self):
+        """What was done. A full disk must not stop the automations, nor make them forget their limits:
+        those go on from memory."""
+        try:
+            self.write()
+        except OSError as exc:
+            self.unsaved = str(exc)
+            print(f"automations: not saved: {exc}", flush=True)
 
     def show(self):
         with self.lock:
             return {"version": self.version, "flows": self.flows, "log": self.log[-50:][::-1]}
 
     def replace(self, version, flows):
+        """Raises OSError when they cannot be kept. The old ones then stay, here and in the file."""
         with self.lock:
             need(version == self.version, "The automations were changed somewhere else. Load the page again.")
             before = {f["id"]: f for f in self.flows}
             same = {f["id"] for f in flows if before.get(f["id"]) and all(f[k] == before[f["id"]][k] for k in ("on", "scope", "wait", "root"))}
-            self.settled = {key: end for key, end in self.settled.items() if key.rpartition(":")[0] in same}
-            self.version, self.flows = self.version + 1, flows
-            self.write()
+            kept = self.write(
+                version=self.version + 1, flows=flows,
+                settled={key: end for key, end in self.settled.items() if key.rpartition(":")[0] in same},
+                # Someone has looked at it: no more waiting for what failed, but the limits stay.
+                tries={key: {**tried, "fails": 0, "why": None} for key, tried in self.tries.items() if tried["flow"] is None or tried["flow"] in same})
+            self.version, self.flows, self.settled, self.tries = (kept[name] for name in ("version", "flows", "settled", "tries"))
 
     def settle(self, flow, inverter, end):
         """Only if it is still the flow that decided it."""
         with self.lock:
             if flow in self.flows:
                 self.settled[f"{flow['id']}:{inverter}"] = end
-                self.write()
+                self.remember()
+
+    def tried(self, key):
+        """flow: whose alert it is, None for a setting. at: the last try. fails: in a row. why: the last
+        reason that was told. done: when it worked, within a day."""
+        with self.lock:
+            return self.tries.get(key, {"flow": None, "at": None, "fails": 0, "why": None, "done": []})
+
+    def begin(self, key, flow, inverter, now, alert=False):
+        """Just before a try. False when the flow was changed or turned off meanwhile.
+
+        It counts as failed until it is known to have worked, and from here on nothing is settled:
+        a change can have reached the inverter although nobody heard so."""
+        with self.lock:
+            if flow not in self.flows:
+                return False
+            tried = self.tried(key)
+            self.tries[key] = {**tried, "flow": flow["id"] if alert else None, "at": now, "fails": tried["fails"] + 1}
+            self.settled.pop(f"{flow['id']}:{inverter}", None)
+            self.remember()
+            return True
+
+    def worked(self, key, now, line):
+        with self.lock:
+            tried = self.tried(key)
+            if key in self.tries:
+                self.tries[key] = {**tried, "fails": 0, "why": None, "done": [*(at for at in tried["done"] if now - at < 86400), now]}
+            self.note(**line, ok=True)
+
+    def failed(self, key, line, why):
+        """True when this reason is new, and so worth telling."""
+        with self.lock:
+            tried = self.tried(key)
+            if tried["why"] == why:
+                return False
+            self.tries[key] = {**tried, "why": why}
+            self.note(**line, ok=False, error=why)
+            return True
 
     def note(self, **line):
         with self.lock:
             self.log = [*self.log, line][-KEEP:]
-            self.write()
+            self.remember()
 
 
 class Engine:
@@ -238,75 +297,101 @@ class Engine:
         tell: title, message, urgent; raises when it could not be sent."""
         self.store, self.readings, self.known = store, readings, known
         self.current, self.change, self.tell = current, change, tell
-        self.state = {}  # flow id, inverter -> [root, end id, since, try again at, last error]
+        self.state = {}  # flow id, inverter -> root, end id, since
+        self.warned = False  # that nothing can be saved
 
-    def tick(self, now):
+    def tick(self, now=None):
+        """now: for the tests. A change can take a minute, so each decision otherwise looks at the clock itself."""
         with self.store.lock:
-            flows, settled = list(self.store.flows), dict(self.store.settled)
-        for flow in (f for f in flows if f["on"]):
+            flows = [f for f in self.store.flows if f["on"]]
+        on = {f["id"] for f in flows}
+        self.state = {key: state for key, state in self.state.items() if key[0] in on}  # turned on again, it waits again
+        for flow in flows:
             for inverter in inverters(flow, self.known()):
-                self.decide(flow, inverter, settled.get(f"{flow['id']}:{inverter}"), now)
+                self.decide(flow, inverter, time.time() if now is None else now)
+        self.warn()
 
-    def decide(self, flow, inverter, settled, now):
+    def warn(self):
+        if self.store.unsaved and not self.warned:
+            self.warned = self.say("Automations are not saved", f"They still run, but forget what they did at a restart: {self.store.unsaved}", False)
+        elif not self.store.unsaved:
+            self.warned = False
+
+    def decide(self, flow, inverter, now):
         key, end = (flow["id"], inverter), walk(flow["root"], self.readings.values(inverter, now))
         state = self.state.get(key)
         if end is None:
             self.state.pop(key, None)  # the wait starts again
             return
-        if state is None or state[0] != flow["root"] or state[1] != end["id"]:
-            state = self.state[key] = [flow["root"], end["id"], now, 0, None]
-        if end["id"] == settled or now - state[2] < flow["wait"] * 60 or now < state[3]:
+        if state is None or state[:2] != (flow["root"], end["id"]):
+            state = self.state[key] = flow["root"], end["id"], now
+        if end["id"] == self.store.settled.get(f"{flow['id']}:{inverter}") or now - state[2] < flow["wait"] * 60:
             return
-        if end["do"] != "nothing" and not self.act(flow, inverter, end, state, now):
-            state[3] = now + AGAIN
-            return
-        self.store.settle(flow, inverter, end["id"])
+        if end["do"] == "nothing" or (self.alert if end["do"] == "alert" else self.set)(flow, inverter, end, now):
+            self.store.settle(flow, inverter, end["id"])
 
-    def act(self, flow, inverter, end, state, now):
-        """Whether it is done. Otherwise it is tried again."""
-        line = {"at": int(now), "flow": flow["name"], "inverter": inverter, "do": end["do"]}
-        if end["do"] == "alert":
-            line["text"] = end["text"]
-            try:
-                self.tell(f"{flow['name']}, inverter {inverter}", end["text"], True)
-            except Exception as exc:
-                return self.failed(line, state, exc)
-            self.store.note(**line, ok=True)
-            return True
+    # Both return whether it is done. Otherwise it is tried again.
 
+    def alert(self, flow, inverter, end, now):
+        key = f"alert:{flow['id']}:{inverter}:{end['id']}"
+        tried = self.store.tried(key)
+        if self.within(AGAIN if tried["fails"] else REPEAT, tried, now) or not self.store.begin(key, flow, inverter, now, alert=True):
+            return False
+        line = {"at": int(now), "flow": flow["name"], "inverter": inverter, "do": "alert", "text": end["text"]}
+        try:
+            self.tell(f"{flow['name']}, inverter {inverter}", end["text"], True)
+        except Exception as exc:
+            self.store.failed(key, line, str(exc))
+            return False
+        self.store.worked(key, now, line)
+        return True
+
+    def set(self, flow, inverter, end, now):
         setting, to = end["setting"], end["to"]
+        key = f"set:{inverter}:{setting}"
+        tried = self.store.tried(key)
+        if self.within(AGAIN, tried, now):
+            return False  # also when it seems to be so already: what it reports may be from before the last try
         was = self.current(inverter, setting)
         if was == to:
             return True
-        line |= {"setting": setting, "to": to, "was": was}
-        done = [x["at"] for x in self.store.log if x.get("ok") and (x["inverter"], x.get("setting")) == (inverter, setting)]
-        if done and now - done[-1] < AGAIN:
+        if self.within(min(AGAIN * 2 ** min(max(tried["fails"] - 1, 0), 10), SLOWEST), tried, now):
             return False
-        if sum(now - at < 86400 for at in done) >= PER_DAY:
-            return self.failed(line, state, f"It was changed {PER_DAY} times in a day. Leave more room between the numbers.")
+        line = {"at": int(now), "flow": flow["name"], "inverter": inverter, "do": "set", "setting": setting, "to": to, "was": was}
+        if sum(now - at < 86400 for at in tried["done"]) >= PER_DAY:
+            return self.failed(key, line, f"It was changed {PER_DAY} times in a day. Leave more room between the numbers.")
+        if not self.store.begin(key, flow, inverter, now):
+            return False
         try:
             self.change(inverter, setting, to, f"automation {flow['name']}")
         except Exception as exc:
-            return self.failed(line, state, exc)
-        self.store.note(**line, ok=True)
+            return self.failed(key, line, str(exc))
+        self.store.worked(key, now, line)
         return True
 
-    def failed(self, line, state, why):
+    @staticmethod
+    def within(seconds, tried, now):
+        """Whether the last try is less than this ago. One from the future is a clock that was put right."""
+        return tried["at"] is not None and 0 <= now - tried["at"] < seconds
+
+    def failed(self, key, line, why):
         """Said once for every reason, and not at each try."""
-        if str(why) != state[4]:
-            state[4] = str(why)
-            self.store.note(**line, ok=False, error=str(why))
-            if line["do"] == "set":
-                try:
-                    self.tell(f"{line['flow']} did not work", f"Inverter {line['inverter']}, {line['setting']} to {line['to']}: {why}", False)
-                except Exception as exc:
-                    print(f"automations: {exc}", flush=True)
+        if self.store.failed(key, line, why):
+            self.say(f"{line['flow']} did not work", f"Inverter {line['inverter']}, {line['setting']} to {line['to']}: {why}", False)
         return False
+
+    def say(self, *words):
+        try:
+            self.tell(*words)
+            return True
+        except Exception as exc:
+            print(f"automations: {exc}", flush=True)
+            return False
 
     def run(self):
         while True:
             try:
-                self.tick(time.time())
+                self.tick()
             except Exception as exc:  # one bad round must not end them all
                 print(f"automations: {exc!r}", flush=True)
             time.sleep(EVERY)
