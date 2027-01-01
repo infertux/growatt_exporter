@@ -88,7 +88,7 @@ When your metrics or MQTT topics do not start as Solar Assistant's do, say so in
 
 ### Changing settings
 
-With `control`, the Inverter page can change settings as well. The page has no rights of its own: it asks a service on the same site, which you provide. Put a login in front of it.
+With `control`, each inverter gets a Settings page, and All gets one with every inverter on it. The page has no rights of its own: it asks a service on the same site, which you provide. Put a login in front of it.
 
 ```json
 "control": { "url": "settings", "signIn": "/login?next=" }

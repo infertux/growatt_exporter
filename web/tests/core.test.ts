@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import { makeSite } from "../src/core/config";
-import { plain, shown, usable, warning } from "../src/core/control";
+import { hintOf, labelOf, plain, shown, usable, warning } from "../src/core/control";
 import { withMain } from "../src/core/live";
 import type { Live } from "../src/core/system";
 import { fill, holes } from "../src/core/format";
@@ -13,6 +13,7 @@ import { batteryDrivers } from "../src/drivers/batteries";
 import { growattSpf } from "../src/drivers/growatt-spf";
 import { meter } from "../src/drivers/meter";
 import { byMonth } from "../src/pages/Mains";
+import { pages } from "../src/pages";
 import { added, lineOf } from "../src/pages/power";
 import { daily, queries } from "../src/sources/victoria-metrics";
 import demoConfig from "../public/config.json";
@@ -230,5 +231,11 @@ group("changing settings", () => {
     expect(shown(level, "30")).toBe("30%");
     expect(plain("13% must be at least 5 above shutdown_battery_capacity, 12%")).toBe("13% must be at least 5 above “Switch off at”, 12%");
   });
+  it("has a page only where something can be changed", () => {
+    const page = pages.find(p => p.id === "settings")!, site = (more: object, inverter?: number) => makeSite({ title: "x", timeZone: "UTC", ...more, systems: [{ id: "a", name: "A", driver: "srne", source: { type: "demo" }, inverter }] });
+    const control = { url: "settings", signIn: "/" };
+    expect([site({ control }, 2), site({ control }), site({}, 2)].map(s => page.shown!(s.systems[0]!, s))).toEqual([true, false, false]);
+  });
+  it("says what each setting does", () => { for (const name of ["output_source_priority", "charger_source_priority", "to_grid_battery_capacity", "back_to_battery_capacity", "shutdown_battery_capacity"]) expect(hintOf(name), labelOf(name)).not.toBe(""); });
   it("warns that power can be lost", () => expect(warning("output_source_priority", "Solar first")).toContain("cut out"));
 });

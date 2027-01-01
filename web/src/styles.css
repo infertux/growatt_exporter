@@ -190,6 +190,8 @@ tr.sum td { font-weight: 600; border-top-color: var(--axis); }
 .charge { display: flex; align-items: center; gap: 12px; } .charge .bar { flex: 1; margin: 12px 0; } .charge > b { font: 600 18px var(--display); }
 /* a picture in front of a name, in the colour its line has on the charts */
 .sign { width: 20px; height: 20px; margin-right: 7px; vertical-align: -5px; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.hint { margin: 0; font-size: 13px; color: var(--ink-2); max-width: 46ch; } .settings .control label { color: var(--ink); font-weight: 600; }
+.settings .controls { margin-top: 4px; } .settings.cards { align-items: start; }
 .skip { position: absolute; left: 12px; top: -60px; z-index: 4; padding: 10px 14px; border-radius: 6px; background: var(--ink); color: var(--page); } .skip:focus { top: 12px; }
 main:focus { outline: none; } main { scroll-margin-top: 80px; }
 .says { color: var(--ink-2); font-size: 17px; margin: 0 0 22px; max-width: 68ch; }

@@ -1,4 +1,5 @@
-import { HM, IDLE, hours, now, useHere } from "../core";
+import { HM, IDLE, hours, now, percent, useHere } from "../core";
+import type { Live } from "../core/system";
 import { useSwitches } from "../core/switches";
 import { Toggle } from "./Legend";
 import { css, tint } from "./ui";
@@ -22,4 +23,11 @@ export function BatteryBar() {
     </div>
     <div className="levels">{levels.map(l => <Toggle key={l.name} legend="level" name={l.name} style={tint(l.colour)}>{l.name}<b>{l.at}%</b></Toggle>)}</div>
   </section>;
+}
+
+/** The same, small: for a card. The marks are where the inverter changes over. */
+export function ChargeBar({ live: { state, levels } }: { live: Live }) {
+  if (state?.charge == null) return null;
+  return <div className="charge"><div className="bar" role="img" aria-label={`Battery ${percent(state.charge)}. ${levels.map(l => `${l.name} at ${l.at}%.`).join(" ")}`}><b style={{ width: `${state.charge}%` }} />
+    {levels.map(l => <span key={l.name} title={`${l.name} at ${l.at}%`} style={{ left: `${l.at}%`, ...tint(l.colour) }} />)}</div><b>{percent(state.charge)}</b></div>;
 }

@@ -5,9 +5,10 @@ import { HereContext, type Live } from "../core/system";
 import { BarChart, type Row } from "../components/BarChart";
 import { Legend, type LegendEntry } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
+import { ChargeBar } from "../components/BatteryBar";
 import { Flow } from "../components/Flow";
 import { Icon, type IconName } from "../components/icons";
-import { Choices, Panel, tint } from "../components/ui";
+import { Choices, Panel } from "../components/ui";
 import { Mains, type Supply } from "./Mains";
 import { POWER, added, lastDay, lineOf } from "./power";
 
@@ -75,8 +76,7 @@ function Card({ live, loading, others }: { live: Live | null | undefined; loadin
     <p className="note" style={{ margin: 0 }}>{loading ? "Loading" : !live ? "Its readings cannot be reached." : !s || !ok ? `${live.headline}. ${live.why}` : `${standby ? "On standby" : live.headline}. ${ago(live.latest.age ?? 0)}.`}</p>
     {(loading || ok) && <Flow state={s ?? null} noInput={live?.noInput} />}
     {ok && s && <>
-      {s.charge != null && <div className="charge"><div className="bar" role="img" aria-label={`Battery ${percent(s.charge)}`}><b style={{ width: `${s.charge}%` }} />
-        {live!.levels.map(l => <span key={l.name} title={`${l.name} at ${l.at}%`} style={{ left: `${l.at}%`, ...tint(l.colour) }} />)}</div><b>{percent(s.charge)}</b></div>}
+      <ChargeBar live={live!} />
       {next && <p className="next">{next.what} in about <b>{hours(next.hours)}</b>{next.to < 100 && `, at ${next.to}%`}</p>}
       {why && <p className="note">{why}</p>}
     </>}

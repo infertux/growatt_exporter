@@ -19,6 +19,16 @@ const LABELS: Record<string, string> = {
 };
 export const labelOf = (name: string) => LABELS[name] ?? name.replaceAll("_", " ");
 
+/** What a setting does, under its name. */
+const HINTS: Record<string, string> = {
+  output_source_priority: "What the house is fed from first, while there is a choice.",
+  charger_source_priority: "Solar only keeps the grid out of the battery.",
+  to_grid_battery_capacity: "At this charge the house moves from the battery to the grid, when there is one.",
+  back_to_battery_capacity: "The battery has to fill up to this before it feeds the house again.",
+  shutdown_battery_capacity: "With no grid, the inverter stops at this charge to protect the battery.",
+};
+export const hintOf = (name: string) => HINTS[name] ?? "";
+
 const VALUES: Record<string, Record<string, string>> = {
   output_source_priority: { "Solar/Battery/Utility": "Solar, battery, then grid", "Utility first": "Grid first" },
   charger_source_priority: { "Utility first": "Grid first", "Solar and utility simultaneously": "Solar and grid together" },
