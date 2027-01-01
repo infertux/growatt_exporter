@@ -141,6 +141,10 @@ An inverter only sees the grid power that goes through it. With a meter on the h
 
 Volts and amps can be left out. Publish 0 volts when the grid is out: that is how the page knows. When the messages stop, the page says so and does not show the last power as the power now. An example for Home Assistant is [automations-meters.yaml](https://github.com/eduuh/homelab/tree/main/network/homeassistant) in eduuh/homelab.
 
+#### Prepaid units
+
+With `control` as well, All gets Grid tokens: the units left on a prepaid meter (KPLC tokens), the day they run out, and where to put in what you buy. Nothing reads the utility's meter. You say once what it shows, and the service counts down from there with `meter_energy`, as [control](../control/README.md#prepaid-units) says. Put in what the meter shows again now and then, as two meters never agree to the last unit.
+
 ## Several inverters
 
 Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: the house in a sentence, their power added up, a card for each with its power flowing, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The menu next to the title opens each one's own pages, with the names you gave them.
