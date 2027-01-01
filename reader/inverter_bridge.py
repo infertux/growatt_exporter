@@ -5,15 +5,16 @@ The inverter has one serial port and two readers corrupt each other, so this run
 in place of Solar Assistant.
 
 --make srne reads an SRNE of one phase and one PV input, such as the HF2440S130-H.
-It is read only. Tried on that one: see "srne" below for what is still to be checked.
+Tried on that one: see "srne" below for what is still to be checked.
 
 Same MQTT topics and value formats, so whatever reads Solar Assistant in Home Assistant
 goes on unchanged. --metrics-port serves the same readings to Prometheus as inverter_*.
 
-Read only unless started with --control, for a Growatt. Then Home Assistant can change the two
-settings in WRITABLE, output and charger source priority, over Solar Assistant's
-/set topics. Nothing else can be written: no battery voltage, cutoff or type, as a
-bad value there reaches a lithium bank.
+Read only unless started with --control. Then whoever may use the broker, such as Home
+Assistant, can change output and charger source priority over Solar Assistant's /set topics,
+and on an SRNE also the three charges at which it changes over: WRITABLE and SRNE_WRITABLE.
+Nothing else can be written: no battery voltage or type, as a bad value there reaches a
+lithium bank. What is refused is said on inverter_1/setting_failed.
 
   inverter_bridge.py --dump   print every raw register once and exit
   inverter_bridge.py --once   print the decoded topics once and exit
@@ -39,7 +40,7 @@ device in Home Assistant, so what reads the first goes on doing so.
 
 It announces its readings to Home Assistant itself, with Solar Assistant's unique
 ids, so the entities stay the same and no longer need Solar Assistant to have run.
-With --control it announces those two settings as well. The other settings are
+With --control it announces the settings it can change as well. The other settings are
 published but not announced: Home Assistant holds them as selects and numbers that
 cannot be written from here.
 
@@ -57,6 +58,7 @@ import struct
 import sys
 import threading
 import time
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -66,6 +68,10 @@ BLOCK = 45  # a Growatt read may not cross a multiple of 45 registers
 
 class ModbusError(Exception):
     pass
+
+
+class Refused(ModbusError):
+    """The inverter understood, and said no."""
 
 
 def crc16(data):
@@ -101,7 +107,7 @@ def parse_response(frame, function, count, unit=1):
     if frame[0] != unit or frame[1] & 0x7F != function:
         raise ModbusError("answer to another request")
     if frame[1] & 0x80:
-        raise ModbusError(f"inverter refused, code {frame[2]}")
+        raise Refused(f"inverter refused, code {frame[2]}")
     if frame[2] != count * 2 or len(frame) != count * 2 + 5:
         raise ModbusError("wrong length")
     return struct.unpack(f">{count}H", frame[3:-2])
@@ -186,39 +192,85 @@ DEVICE_MODE = {
 }
 
 
-# What --control may change: topic suffix -> register, options. Solar/Utility/Battery
+class Choice:
+    """A setting with a few named values, and its register."""
+
+    domain = "select"  # what Home Assistant calls it
+
+    def __init__(self, register, options):
+        self.register, self.options = register, options
+        self.announced = {"options": list(options.values())}
+
+    def allows(self, value):
+        return value in self.options
+
+    def value(self, text, before):
+        """What to write for `text`. before: what the register holds now."""
+        for value, name in self.options.items():
+            if name == text:
+                return value
+        raise ModbusError(f"{text!r} is not one of {', '.join(self.options.values())}")
+
+
+class Percent:
+    """A whole number of %. Some share their register: this is then its lower half."""
+
+    domain = "number"
+
+    def __init__(self, register, low, high, half=False):
+        self.register, self.low, self.high, self.half = register, low, high, half
+        self.announced = {"min": low, "max": high, "step": 1, "unit_of_measurement": "%", "mode": "box"}
+
+    def allows(self, value):
+        return self.low <= (value & 0xFF if self.half else value) <= self.high
+
+    def value(self, text, before):
+        # Not int() alone, which takes "1_0", " 10" and other scripts' digits.
+        if not (text.isascii() and text.isdigit() and len(text) <= 3 and self.low <= int(text) <= self.high):
+            raise ModbusError(f"{text!r} is not a whole number from {self.low} to {self.high}")
+        return before & 0xFF00 | int(text) if self.half else int(text)
+
+
+# What --control may change on a Growatt: topic suffix -> setting. Solar/Utility/Battery
 # is left out: the inverter accepts it and keeps its old mode.
 WRITABLE = {
-    "inverter_1/output_source_priority": (1, {n: OUTPUT_PRIORITY[n] for n in (0, 1, 2)}),
-    "inverter_1/charger_source_priority": (2, CHARGER_PRIORITY),
+    "inverter_1/output_source_priority": Choice(1, {n: OUTPUT_PRIORITY[n] for n in (0, 1, 2)}),
+    "inverter_1/charger_source_priority": Choice(2, CHARGER_PRIORITY),
 }
 
 
-def write_request(register, value, unit=1):
-    if not any(register == reg and value in options for reg, options in WRITABLE.values()):
+def write_request(register, value, unit=1, writable=WRITABLE):
+    if not any(register == setting.register and setting.allows(value) for setting in writable.values()):
         raise ValueError(f"writing {value} to register {register} is not allowed")
     body = struct.pack(">BBHH", unit, WRITE_ONE, register, value)
     return body + crc16(body)
 
 
-def change_setting(port, suffix, option, tries=3):
-    """Set one WRITABLE setting. Returns whether it had to be changed.
+def holding(port, register):
+    return read(port, READ_HOLDING, register, 1)[0]
 
-    Only reading the register back counts as success: this inverter can acknowledge
+
+def change_setting(port, suffix, option, tries=3, writable=WRITABLE, now=holding, check=None):
+    """Set one writable setting. Returns whether it had to be changed.
+
+    Only reading the register back counts as success: a Growatt can acknowledge
     a write and discard it, and a lost acknowledgement does not mean it failed.
+    now: reads a register. check: called with port, suffix and option, raises when they
+    do not go with the other settings.
     """
-    register, options = WRITABLE[suffix]
-    wanted = next((value for value, name in options.items() if name == option), None)
-    if wanted is None:
-        raise ModbusError(f"{suffix}: {option!r} is not an option")
-    if read(port, READ_HOLDING, register, 1)[0] == wanted:
+    setting = writable[suffix]
+    before = now(port, setting.register)
+    wanted = setting.value(option, before)
+    if before == wanted:
         return False
-    message = write_request(register, wanted)
+    if check is not None:
+        check(port, suffix, option)
+    message = write_request(setting.register, wanted, writable=writable)
     for _ in range(tries):
         port.exchange(message, len(message))
-        if read(port, READ_HOLDING, register, 1)[0] == wanted:
+        if now(port, setting.register) == wanted:
             return True
-    raise ModbusError(f"{suffix}: the inverter did not take {option!r}")
+    raise ModbusError(f"the inverter did not take {option!r}")
 
 
 def u32(regs, i):
@@ -314,10 +366,14 @@ def decode_settings(regs):
 #   - with no sun and no grid it still claims to charge, with about 4 A. Nothing can charge it
 #     then, so that is taken for 0.
 #   - one answer in five is damaged. Some are wrong with a right checksum: a block of only
-#     zeros, or a charge of 31881%. So each block is checked, and asked for again.
+#     zeros, or a charge of 31881%. So each block is checked, and asked for again. A setting
+#     counts once three answers agree, or one agrees with what it was: see steady().
+#   - without a working cable between inverter and battery it estimates the charge, and badly:
+#     without a load it fell 1% every 10 seconds. It reports fault 58 then, and no charge is
+#     published: what shuts servers down on a flat battery must not act on a guess.
+#   - its output priority can read 3, which is in no document. It is left unnamed, and cannot be set.
 #
-# Still to be compared with its screen: the load, and the charge. Without a cable between inverter and battery the inverter estimates the
-# charge, and badly: without a load it fell 1% every 10 seconds.
+# Still to be compared with its screen: the load.
 
 SRNE_READS = {  # start -> how many. Longer ones run into registers that some models refuse.
     0x0100: 15,  # battery and solar
@@ -326,6 +382,21 @@ SRNE_READS = {  # start -> how many. Longer ones run into registers that some mo
 }
 SRNE_OUTPUT_PRIORITY = {0: "Solar first", 1: "Utility first", 2: "Solar/Battery/Utility"}
 SRNE_CHARGER_PRIORITY = {0: "Solar first", 1: "Utility first", 2: "Solar and utility simultaneously", 3: "Solar only"}
+
+# What --control may change. It switches off at 15% at most: servers are commonly shut down
+# at 20, and that has to come first.
+SRNE_WRITABLE = {
+    "inverter_1/output_source_priority": Choice(0xE204, SRNE_OUTPUT_PRIORITY),
+    "inverter_1/charger_source_priority": Choice(0xE20F, SRNE_CHARGER_PRIORITY),
+    "inverter_1/shutdown_battery_capacity": Percent(0xE00F, 5, 15, half=True),  # the other half ends charging
+    "inverter_1/to_grid_battery_capacity": Percent(0xE01F, 10, 80),
+    "inverter_1/back_to_battery_capacity": Percent(0xE020, 20, 100),
+}
+SRNE_LEVELS = [suffix for suffix, setting in SRNE_WRITABLE.items() if setting.domain == "number"]  # lowest first
+SRNE_GAP = 5  # % at least between two of them, or it would switch to and fro
+
+SRNE_FAULTS = 0x0204, 4  # first register, how many: the codes of the faults it has now, or 0
+NO_BATTERY_LINK = 58
 
 
 def s16(value):
@@ -353,6 +424,56 @@ def percent(name, value):
     if value > 100:
         raise ModbusError(f"{name} of {value}% makes no sense")
     return {f"inverter_1/{name}": value}
+
+
+def check_faults(values):
+    if max(values) > 255:
+        raise ModbusError("the faults make no sense")
+
+
+def battery_linked(port):
+    """Whether the inverter hears from the battery. A damaged answer can read as no faults at
+    all, so a fault counts until three answers in a row are without it."""
+    memory = vars(port)
+    try:
+        faults = read(port, READ_HOLDING, *SRNE_FAULTS, SRNE_TRIES, request, check_faults)
+    except Refused:
+        return True  # a model without these registers
+    memory["unlinked"] = 3 if NO_BATTERY_LINK in faults else max(memory.get("unlinked", 0) - 1, 0)
+    return not memory["unlinked"]
+
+
+def steady(port, register):
+    """A register of an SRNE that can be relied on: three answers agree, or one agrees with
+    what was relied on before."""
+    trusted, seen = vars(port).setdefault("trusted", {}), Counter()
+    for _ in range(12):
+        try:
+            value = read(port, READ_HOLDING, register, 1, tries=1, ask=request)[0]
+        except Refused:
+            raise
+        except ModbusError:
+            continue
+        seen[value] += 1
+        if value == trusted.get(register) or seen[value] == 3:
+            trusted[register] = value
+            return value
+    raise ModbusError(f"no steady answer from {register:04X}")
+
+
+def check_srne_order(port, suffix, option):
+    """It must switch off below where it moves to the grid, and go back to the battery above that."""
+    if suffix not in SRNE_LEVELS:
+        return
+    place_ = SRNE_LEVELS.index(suffix)
+    for i, other in enumerate(SRNE_LEVELS):
+        if abs(i - place_) != 1:
+            continue
+        level = steady(port, SRNE_WRITABLE[other].register) & 0xFF
+        apart = (level - int(option)) * (i - place_)
+        if apart < SRNE_GAP:
+            name = other.split("/")[1]
+            raise ModbusError(f"{option}% must be at least {SRNE_GAP} {'below' if i > place_ else 'above'} {name}, {level}%")
 
 
 def decode_srne(regs):
@@ -394,28 +515,32 @@ def read_srne(port):
     for start, count in SRNE_READS.items():
         values = read(port, READ_HOLDING, start, count, SRNE_TRIES, request, lambda found: check_srne(start, found))
         regs.update(enumerate(values, start))
-    return decode_srne(regs), {}
+    readings = decode_srne(regs)
+    if not battery_linked(port):
+        readings.update({"battery_1/state_of_charge": None, "total/battery_state_of_charge": None})
+    return readings, {}
 
 
 def read_srne_settings(port):
-    """Each by itself: a model that lacks one still shows the others."""
+    """Each by itself: a model that lacks one still shows the others. None for a mode without
+    a name, or the last one that had a name would stay on show."""
     settings = {}
     for register, decode in {
-        0xE204: lambda v: named("inverter_1/output_source_priority", SRNE_OUTPUT_PRIORITY, v),
-        0xE20F: lambda v: named("inverter_1/charger_source_priority", SRNE_CHARGER_PRIORITY, v),
+        0xE204: lambda v: {"inverter_1/output_source_priority": SRNE_OUTPUT_PRIORITY.get(v)},
+        0xE20F: lambda v: {"inverter_1/charger_source_priority": SRNE_CHARGER_PRIORITY.get(v)},
         0xE00F: lambda v: percent("shutdown_battery_capacity", v & 0xFF),  # the other half ends charging
         0xE01F: lambda v: percent("to_grid_battery_capacity", v),
         0xE020: lambda v: percent("back_to_battery_capacity", v),
     }.items():
         try:
-            settings.update(decode(read(port, READ_HOLDING, register, 1, tries=1, ask=request)[0]))
+            settings.update(decode(steady(port, register)))
         except ModbusError:
             pass
     return settings
 
 
 def dump_srne(port):
-    for start, count in {**SRNE_READS, 0x0210: 2, 0xE000: 16, 0xE010: 17, 0xE200: 16}.items():
+    for start, count in {**SRNE_READS, SRNE_FAULTS[0]: SRNE_FAULTS[1], 0x0210: 2, 0xE000: 16, 0xE010: 17, 0xE200: 16}.items():
         try:
             values = read(port, READ_HOLDING, start, count, tries=2, ask=request)
         except ModbusError as exc:
@@ -481,8 +606,9 @@ class Mqtt:
     KEEPALIVE = 30
 
     def __init__(self, host, port, user, password, prefix, will=True, number=1, discovery="homeassistant",
-                 maker=("Growatt", "Growatt SPF/SPE")):
+                 maker=("Growatt", "Growatt SPF/SPE"), writable=WRITABLE):
         """Without `will` it is a guest: it never touches the status topic."""
+        self.writable = writable
         self.prefix, self.will, self.number, self.discovery = prefix, will, number, discovery
         self.manufacturer, self.model = maker
         # Each its own, or one inverter going away would mark them all offline.
@@ -580,16 +706,21 @@ class Mqtt:
                 name: value for name, value in zip(names, kind[1:] if kind else ()) if value})
 
     def accept_commands(self):
-        """Announce the WRITABLE settings to Home Assistant and listen for changes."""
-        for suffix, (_, options) in WRITABLE.items():
-            self.announce("select", suffix, command_topic=f"{self.topic(suffix)}/set",
-                          options=list(options.values()), entity_category="config")
+        """Announce the writable settings to Home Assistant and listen for changes."""
+        for suffix, setting in self.writable.items():
+            self.announce(setting.domain, suffix, command_topic=f"{self.topic(suffix)}/set",
+                          entity_category="config", **setting.announced)
         self.send(0x82, struct.pack(">H", 1) + b"".join(
-            self.text(f"{self.topic(suffix)}/set") + b"\0" for suffix in WRITABLE))
+            self.text(f"{self.topic(suffix)}/set") + b"\0" for suffix in self.writable))
+
+    def refuse(self, suffix, reason):
+        """Say why a command was not carried out. Not retained: it is an answer, not a state."""
+        self.send(0x30, self.text(self.topic("inverter_1/setting_failed"))
+                  + json.dumps({"setting": suffix.split("/")[1], "reason": reason}).encode())
 
     def collect(self):
         """Take in what the broker sent, keeping commands. Raises once it has gone."""
-        settings = {f"{self.topic(suffix)}/set": suffix for suffix in WRITABLE}
+        settings = {f"{self.topic(suffix)}/set": suffix for suffix in self.writable}
         while (packet := self.receive(0))[0] is not None:
             kind, body = packet
             if kind == 0x90 and 0x80 in body[2:]:
@@ -613,9 +744,10 @@ class Mqtt:
 
 
 def ask(mqtt, suffix, option, timeout=30):
-    """Ask for a WRITABLE setting over MQTT. Returns 0 once the inverter reports it."""
-    if option not in WRITABLE[suffix][1].values():
-        print(f"options: {', '.join(WRITABLE[suffix][1].values())}")
+    """Ask for one of the two priorities over MQTT. Returns 0 once the inverter reports it."""
+    options = mqtt.writable[suffix].options.values()
+    if option not in options:
+        print(f"options: {', '.join(options)}")
         return 2
     status, state = mqtt.status, f"{mqtt.topic(suffix)}/state"
     seen, asked, deadline = {}, False, time.monotonic() + timeout
@@ -679,7 +811,7 @@ class Metrics:
             for name, value in counters.items():
                 samples["inverter_" + name, "counter"] = [f" {value}"]
             for suffix, value in values.items():
-                if suffix in self.HIDDEN:
+                if suffix in self.HIDDEN or value is None:
                     continue
                 device, name = place(suffix, self.number).split("/")
                 label = f'topic="{self.prefix}_{device}"'
@@ -732,13 +864,18 @@ def read_settings(port):
 
 
 class Make:
-    def __init__(self, maker, read, settings, dump, control=False):
-        """maker: manufacturer and model for Home Assistant. read: port -> readings, lifetime counters."""
-        self.maker, self.read, self.settings, self.dump, self.control = maker, read, settings, dump, control
+    def __init__(self, maker, read, settings, dump, writable, **how):
+        """maker: manufacturer and model for Home Assistant. read: port -> readings, lifetime
+        counters; None for a reading that cannot be relied on now. how: for change_setting."""
+        self.maker, self.read, self.settings, self.dump, self.writable, self.how = maker, read, settings, dump, writable, how
+
+    def change(self, port, suffix, option):
+        return change_setting(port, suffix, option, writable=self.writable, **self.how)
 
 
-GROWATT = Make(("Growatt", "Growatt SPF/SPE"), read_growatt, read_settings, dump, control=True)
-MAKES = {"growatt-spf": GROWATT, "srne": Make(("SRNE", "SRNE"), read_srne, read_srne_settings, dump_srne)}
+GROWATT = Make(("Growatt", "Growatt SPF/SPE"), read_growatt, read_settings, dump, WRITABLE)
+MAKES = {"growatt-spf": GROWATT,
+         "srne": Make(("SRNE", "SRNE"), read_srne, read_srne_settings, dump_srne, SRNE_WRITABLE, now=steady, check=check_srne_order)}
 
 
 class Bridge:
@@ -747,8 +884,6 @@ class Bridge:
     GIVE_UP = 60  # seconds without publishing a reading before it exits as failed
 
     def __init__(self, port, connect, capacity, control=False, make=GROWATT):
-        if control and not make.control:
-            raise ValueError("this make is read only")
         self.port = port
         self.make = make
         self.connect = connect
@@ -764,7 +899,7 @@ class Bridge:
             self.mqtt = None
 
     def obey(self):
-        """Carry out what Home Assistant asked for. Returns True if it asked at all:
+        """Carry out what was asked over MQTT. Returns True if it asked at all:
         the settings are then read and published again, so it shows what the inverter
         really has, also after a refusal."""
         if not self.control or self.mqtt is None:
@@ -777,10 +912,15 @@ class Bridge:
         commands, self.mqtt.commands = self.mqtt.commands, {}
         for suffix, option in commands.items():
             try:
-                changed = change_setting(self.port, suffix, option)
+                changed = self.make.change(self.port, suffix, option)
                 print(f"{suffix}: {'set to' if changed else 'already'} {option}", flush=True)
             except ModbusError as exc:
-                print(f"command failed: {exc}", flush=True)
+                print(f"command failed: {suffix}: {exc}", flush=True)
+                try:
+                    self.mqtt.refuse(suffix, str(exc))
+                except OSError as lost:
+                    self.lost_broker(lost)
+                    break
         return bool(commands)
 
     def publish(self, values, settings=None):
@@ -882,7 +1022,7 @@ def main(argv=None):
     parser.add_argument("--number", type=int, default=1, help="which inverter of the house this is")
     parser.add_argument("--metrics-port", type=int, help="serve Prometheus here; MQTT is then optional")
     parser.add_argument("--control", action="store_true",
-                        help="let Home Assistant change output and charger source priority")
+                        help="let whoever may use the broker change the settings in WRITABLE")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dump", action="store_true", help="print every raw register once and exit")
     mode.add_argument("--once", action="store_true", help="print the decoded topics once and exit")
@@ -898,8 +1038,6 @@ def main(argv=None):
     if not (args.dump or args.once or args.password_file or args.metrics_port):
         parser.error("--password-file or --metrics-port is required to publish")
     make = MAKES[args.make]
-    if (args.control or args.ask) and not make.control:
-        parser.error(f"--make {args.make} is read only")
     if args.control and not args.password_file:
         parser.error("--control needs --password-file")
 
@@ -910,7 +1048,7 @@ def main(argv=None):
 
         def connect():
             return Mqtt(args.broker, args.broker_port, args.user, password, args.prefix,
-                        will=not args.ask, number=args.number, discovery=args.discovery, maker=make.maker)
+                        will=not args.ask, number=args.number, discovery=args.discovery, maker=make.maker, writable=make.writable)
 
     if args.ask:
         mqtt = connect()

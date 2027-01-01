@@ -22,7 +22,7 @@ SOLAR_SITE=https://solar.example npm run dev
 | Make | `driver` | Read through | State |
 |---|---|---|---|
 | Growatt SPF | `growatt-spf` | [our reader](../install/README.md), or Solar Assistant | in daily use, on an SPF 3000TL HVM-24 |
-| SRNE HF, HT, HFP, HEV, HESP | `srne` | [our reader](../install/README.md#srne) for one phase and one PV input, or Solar Assistant | not yet tried on an SRNE |
+| SRNE HF, HT, HFP, HEV, HESP | `srne` | [our reader](../install/README.md#srne) for one phase and one PV input, or Solar Assistant | in daily use, on an HF2440S130-H with our reader |
 
 The make is a setting in `config.json`, not a choice on the page.
 
@@ -85,6 +85,22 @@ When your metrics or MQTT topics do not start as Solar Assistant's do, say so in
 ```json
 "names": { "metrics": "pv_", "topic": "my_house" }, "settingsNote": "Settings are changed on the inverter."
 ```
+
+### Changing settings
+
+With `control`, the Inverter page can change settings as well. The page has no rights of its own: it asks a service on the same site, which you provide. Put a login in front of it.
+
+```json
+"control": { "url": "settings", "signIn": "/login?next=" }
+```
+
+| Request | Answer |
+|---|---|
+| `GET settings` | `{"inverters": {"2": {"online": true, "settings": [...]}}}`, each setting with `name`, `value` and either `options` or `min` and `max` |
+| `GET settings/change` | 200 when signed in, 401 when not |
+| `POST settings/change` with `{"inverter": 2, "setting": "...", "value": "..."}` | 200 once the inverter reports the new value, or `{"error": "why not"}` |
+
+The system needs its `inverter` number. An example for our reader over MQTT is [solar_settings.py](https://github.com/eduuh/homelab/tree/main/cluster/monitoring/solar-settings) in eduuh/homelab.
 
 ## Several inverters
 
