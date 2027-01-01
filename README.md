@@ -17,11 +17,15 @@ To only look at the page, with made-up readings: [Try it](web/README.md#try-it).
 ## Solar page
 
 [web](web/README.md) shows the readings of one inverter or several, each by itself and all added up, for Growatt SPF and other makes.
-These are from a house with a Growatt SPF 3000TL HVM-24 and two batteries.
+These pictures are of its demo, a made-up house with two inverters. [Try it](web/README.md#try-it) yourself: no inverter is needed.
 
-**Now**: the power flowing between the panels, grid, battery and house, the last 24 hours, and the grid's outages over 30 days.
+**All inverters**: with more than one, the page opens on all of them: their power added up, and where it flows in each. Below that are the main grid meter, if you have one, and the inverters side by side.
 
-![Now tab: power flow, the last 24 hours and battery charge](doc/solar-page-now.png)
+![Overview of all inverters: power added up, and the power flow and battery of each](doc/solar-page-all.png)
+
+**Now**: the power flowing between the panels, grid, battery and house, the last 24 hours, and the grid's outages over 30 days. Below that is today against yesterday.
+
+![Now tab: battery charge, power flow and the last 24 hours](doc/solar-page-now.png)
 
 **Charts**: power, battery charge, grid voltage and inverter temperature, over a day, a week, a month or everything.
 
@@ -38,6 +42,14 @@ These are from a house with a Growatt SPF 3000TL HVM-24 and two batteries.
 **Inverter**: its readings and settings.
 
 ![Inverter tab: readings and settings](doc/solar-page-inverter.png)
+
+**Settings**: change each inverter's everyday settings. This needs [control](control), and the demo does not have it.
+
+![Settings page: the power source, charging and battery limits of two inverters](doc/solar-page-settings.png)
+
+**Automations**: decisions about the readings that change a setting or send an alert, and what each would have done in the last 24 hours. With [control](control) they run day and night. Without it they are only a trial.
+
+![Automations tab: a low-battery automation as a tree of decisions, and its last 24 hours](doc/solar-page-automations.png)
 
 ## growatt_exporter
 
