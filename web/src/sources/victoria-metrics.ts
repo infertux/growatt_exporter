@@ -12,6 +12,9 @@ const times = (m: Metric) => scale(m) === 1 ? "" : ` * ${scale(m)}`;
    A step down is a restart from 0. Both are left out. */
 const MAX_STEP_KWH = 3;
 
+/** Seconds to wait for the store. What is shown as live is asked for every 5, so it has to be known soon that it does not come. */
+const PATIENCE = { live: 10, history: 60 };
+
 /** The queries, apart from the fetching so that they can be tested. */
 export function queries({ driver, batteries, outVolts, fullAt, parallel, inverter, options }: Pick<SourceContext, "driver" | "batteries" | "outVolts" | "fullAt" | "parallel" | "inverter"> & { options?: SourceContext["options"] }) {
   /** A metric with the labels that pick out this system, and any others. */
@@ -79,13 +82,13 @@ export const victoriaMetrics: SourceKind = {
   id: "victoria-metrics",
   make(context): Source {
     const { driver, batteries } = context, q = queries(context), url = String(context.options.url ?? "api/v1/");
-    async function api(path: string, params: Record<string, string | number>): Promise<Result> {
-      const r = await fetch(`${url}${path}?` + new URLSearchParams({ nocache: "1", ...params } as Record<string, string>));
+    async function api(path: string, params: Record<string, string | number>, seconds = PATIENCE.history): Promise<Result> {
+      const r = await fetch(`${url}${path}?` + new URLSearchParams({ nocache: "1", ...params } as Record<string, string>), { signal: AbortSignal.timeout(seconds * 1000) });
       if (!r.ok) throw new Error(`${path}: ${r.status}`);
       return (await r.json()).data.result;
     }
-    const instant = (query: string, at?: number) => api("query", at ? { query, time: at } : { query });
-    const one = async (query: string, at?: number) => { const r = await instant(query, at); return r.length ? +r[0]!.value[1] : null; };
+    const instant = (query: string, at?: number, seconds?: number) => api("query", at ? { query, time: at } : { query }, seconds);
+    const one = async (query: string, at?: number, seconds?: number) => { const r = await instant(query, at, seconds); return r.length ? +r[0]!.value[1] : null; };
     /** Points by the label r, or by "" when the query has none. */
     async function ranges(query: string, start: number, end: number, step: number): Promise<Record<string, Point[]>> {
       // The store refuses a five-minute subquery over more than 347 days, so long spans go in parts.
@@ -106,12 +109,12 @@ export const victoriaMetrics: SourceKind = {
 
     return {
       async latest() {
-        const [all, age, moving, frozen] = await Promise.all([instant(q.latest), one(q.age), q.moving ? one(q.moving) : 1, instant(q.stuck(1200))]);
+        const [all, age, moving, frozen] = await Promise.all([instant(q.latest, undefined, PATIENCE.live), one(q.age, undefined, PATIENCE.live), q.moving ? one(q.moving, undefined, PATIENCE.live) : 1, instant(q.stuck(1200), undefined, PATIENCE.live)]);
         const readings: Readings = Object.fromEntries(all.map(r => [r.metric.r!, +r.value[1]]));
         return { readings, age, stopped: age == null || age > 180 || !(moving && moving > 0) || frozen.length > 0 || readings.loadPower == null };
       },
       async series(id, { t0, t1, step }) { return has(id) ? range(q.series(id, step), t0, t1, step) : []; },
-      async average(id, seconds, at) { return has(id) ? one(q.average(id, seconds), at) : null; },
+      async average(id, seconds, at) { return has(id) ? one(q.average(id, seconds), at, PATIENCE.live) : null; },
       async peak(id, seconds, at) {
         if (!has(id)) return null;
         const [value, when] = await Promise.all([one(q.peak(id, seconds), at), one(q.peakAt(id, seconds), at)]);

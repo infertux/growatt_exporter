@@ -45,6 +45,17 @@ export function useEvery(seconds: number, tick: () => void, deps: unknown[]) {
   }, deps);
 }
 
+/** Asks each of these every so many seconds, and hands on what it said, or null when it could not say.
+    Each by itself: one that is slow holds up no other, and is not asked again before it has answered. */
+export function useAnswers<T>(seconds: number, asks: (() => Promise<T>)[], got: (i: number, answer: T | null) => void) {
+  const waiting = useRef(new Set<number>());
+  useEvery(seconds, () => asks.forEach((ask, i) => {
+    if (waiting.current.has(i)) return;
+    waiting.current.add(i);
+    void ask().catch(error => { console.error(error); return null; }).then(answer => { waiting.current.delete(i); got(i, answer); });
+  }), []);
+}
+
 /** What `load` gives, loaded again when `deps` change and every so many seconds. Until the new one is there it keeps the old. */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = [], seconds = 120): T | undefined {
   const { fail } = useHere(), [value, setValue] = useState<T>(), turn = useRef(0);

@@ -1,0 +1,167 @@
+// @vitest-environment happy-dom
+/* The page itself, on a store and a settings service that are made up: what it says when they are slow, fail or change. */
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { App } from "../src/App";
+import { makeSite } from "../src/core/config";
+import type { SiteConfig } from "../src/core/types";
+
+const config = (more: Partial<SiteConfig> = {}): SiteConfig => ({
+  title: "Solar", timeZone: "Africa/Nairobi",
+  systems: [["house", "House", 1], ["shop", "Workshop", 2]].map(([id, name, inverter]) => ({ id, name, inverter, driver: "growatt-spf", source: { type: "victoria-metrics" }, since: "2026-12-20" })),
+  ...more,
+} as SiteConfig);
+
+const reply = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+const found = (rows: Record<string, number>) => reply({ data: { result: Object.entries(rows).map(([r, v]) => ({ metric: { r }, value: [0, String(v)], values: [] })) } });
+const fails = () => reply({}, 503);
+/** As fetch does it: nothing, until it is called off. */
+const hangs = (signal?: AbortSignal | null) => new Promise<Response>((_, no) => signal?.addEventListener("abort", () => no(new Error("timed out"))));
+const second = (query: string) => query.includes("inverter_2");
+
+let store: (query: string, signal?: AbortSignal | null) => Promise<Response> | undefined;
+let service: { version: number; flows: object[]; posted: { version: number; flows: { name: string; on: boolean }[] }[] };
+let load: number, open: number, root: Root, host: HTMLElement;
+
+/** A store with everything in order. */
+function answer(query: string) {
+  if (query.startsWith("union(") && query.includes('"loadPower")')) return found({ loadPower: load, solarPower: 900, gridPower: 0, gridVolts: 230, batteryPower: 400, charge: 70, outputVolts: 230 });
+  if (query.startsWith("union(") && query.includes('"used")')) return found({ used: 6, solar: 4, grid: 2, into: 1, out: 1 });
+  if (query.startsWith("min(time()")) return found({ "": 3 });
+  if (query.startsWith("sum(increase(")) return found({ "": 30 });
+  return found({});
+}
+function settings(init?: RequestInit) {
+  if (init?.method === "POST") {
+    const asked = JSON.parse(String(init.body)).automations;
+    service.posted.push(asked);
+    if (asked.version !== service.version) return reply({ error: "The automations were changed somewhere else. Load the page again." }, 409);
+    service.version++; service.flows = asked.flows;
+  }
+  return reply({ user: "me", inverters: {}, automations: { version: service.version, flows: service.flows, log: [] } });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ now: Date.UTC(2027, 0, 2, 12) });
+  vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; });  // on the same clock
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  Element.prototype.scrollIntoView = () => {};
+  store = () => undefined; load = 500; open = 0;
+  service = { version: 1, posted: [], flows: [{ id: "a", name: "Weak grid", scope: "each", wait: 10, on: true, root: { id: "r", do: "nothing" } }] };
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://x/"), query = url.searchParams.get("query") ?? "";
+    if (url.pathname.startsWith("/settings")) return settings(init);
+    open++;
+    return (store(query, init?.signal) ?? answer(query)).finally(() => { open--; });
+  });
+  sessionStorage.clear(); localStorage.clear();
+  document.head.innerHTML = '<link id="icon" href="data:image/svg+xml,%23c0840c">';
+  start();
+});
+afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+function start() { host = document.createElement("div"); document.body.append(host); root = createRoot(host); }
+const pass = (seconds: number) => act(async () => { await vi.advanceTimersByTimeAsync(seconds * 1000); });
+async function show(hash: string, site = config()) { location.hash = hash; act(() => root.render(<App site={makeSite(site)} />)); await pass(.1); }
+const status = () => document.getElementById("fresh")!.textContent, text = () => host.textContent!;
+const button = (name: string) => [...host.querySelectorAll("button")].find(b => b.textContent === name);
+const press = async (name: string) => { act(() => button(name)!.click()); await pass(.1); };
+function rename(name: string) {
+  const input = host.querySelector<HTMLInputElement>("input.title")!;
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, name); input.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+
+it("does not call readings live when the store hangs, and does not pile up requests", async () => {
+  await show("#house");
+  expect(status()).toBe("Live, 3 s ago");
+  store = (_, signal) => hangs(signal);
+  await pass(16);
+  expect(status()).toBe("Cannot reach the readings");
+  await pass(300);
+  expect(open).toBeLessThan(30);
+  store = () => undefined;
+  await pass(16);
+  expect(status()).toBe("Live, 3 s ago");
+});
+
+it("keeps the other inverters going when one hangs", async () => {
+  await show("#all");
+  expect(status()).toBe("2 live");
+  store = (query, signal) => second(query) ? hangs(signal) : undefined;
+  load = 3000;
+  await pass(6);
+  expect(host.querySelector(".cards")!.textContent).toMatch(/3\.0|3,?000/);
+  await pass(10);
+  expect(status()).toBe("1 of 2 not reporting");
+});
+
+it("shows the inverters that answer while another has yet to, from the start", async () => {
+  store = (query, signal) => second(query) ? hangs(signal) : undefined;
+  await show("#all");
+  const cards = [...host.querySelectorAll(".cards > *")].map(c => c.textContent);
+  expect(cards[0]).not.toContain("Loading");
+  expect(cards[1]).toContain("Loading");
+  expect(status()).toBe("Loading");
+});
+
+it("waits for the main meter before it speaks of an outage", async () => {
+  store = (query, signal) => query.includes("meters_mains") ? hangs(signal) : undefined;
+  await show("#house", config({ mains: { name: "Main grid", topic: "meters_mains", source: { type: "victoria-metrics" } } }));
+  expect(status()).toBe("Loading");
+  await pass(11);
+  expect(status()).toMatch(/^Live/);
+});
+
+it("says which inverter a sum is without", async () => {
+  await show("#all");
+  expect(text()).toContain("12.0 kWh");
+  expect(text()).not.toContain("could not be read");
+  store = query => second(query) && query.includes('"used")') ? fails() : undefined;
+  await pass(125);
+  expect(text()).toContain("Today's kWh is without Workshop, which could not be read.");
+});
+
+const control = { control: { url: "settings", signIn: "/login?to=" } };
+
+it("saves automations", async () => {
+  await show("#house/automations", config(control));
+  rename("Other");
+  await press("Save");
+  expect(service.posted).toMatchObject([{ version: 1, flows: [{ name: "Other", on: true }] }]);
+  expect(text()).toContain("Saved.");
+  rename("Third");
+  await press("Save");
+  expect(service.posted[1]!.version).toBe(2);
+});
+
+/** Turned off on another device. */
+const elsewhere = () => { service.version++; service.flows = service.flows.map(f => ({ ...f, on: false })); };
+
+it("does not undo what another device changed meanwhile", async () => {
+  await show("#house/automations", config(control));
+  rename("Other");
+  elsewhere();
+  await pass(11);
+  expect(text()).toContain("Someone else changed the automations");
+  expect(button("Save")).toBeUndefined();
+  await press("Undo changes");
+  expect(host.querySelector<HTMLInputElement>("input.title")!.value).toBe("Weak grid");
+  expect(button("Turn on")).toBeDefined();
+  expect(service.posted).toEqual([]);
+});
+
+it("nor when it has not heard of it yet, or was loaded again", async () => {
+  await show("#house/automations", config(control));
+  rename("Other");
+  elsewhere();
+  await press("Save");
+  expect(service.posted[0]!.version).toBe(1);
+  expect(service.flows).toMatchObject([{ name: "Weak grid", on: false }]);
+  act(() => root.unmount());
+  start();
+  await show("#house/automations", config(control));
+  expect(host.querySelector<HTMLInputElement>("input.title")!.value).toBe("Other");
+  expect(text()).toContain("Someone else changed the automations");
+});

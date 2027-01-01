@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ago, chargeOf, useEvery } from "./core";
+import { ago, chargeOf } from "./core";
 import type { Site, System } from "./core/config";
 import { readLive, withMain } from "./core/live";
-import { HereContext, REFRESH, type Live } from "./core/system";
+import { HereContext, REFRESH, useAnswers, type Live } from "./core/system";
 import type { Supply } from "./pages/Mains";
 import { Overview } from "./pages/Overview";
 import { pages as every } from "./pages";
@@ -59,20 +59,18 @@ function useTab(title: string, badge: string, bad: boolean) {
 }
 
 function All({ site, page, tabs, go, first }: { site: Site; /** One of SHARED. Left out: the overview. */ page?: string; tabs: string[]; go(system: System | null, page: string): void; first: string }) {
-  const { systems } = site, [lives, setLives] = useState<(Live | null)[] | null>(null), [supply, setSupply] = useState<Supply | null>(null);
-  // Each by itself: a store that does not answer must not hide the other inverters.
-  const ask = (s: System | null) => s && readLive(s).catch(error => { console.error(error); return null; });
-  useEvery(REFRESH, () => {
-    Promise.all(systems.map(ask)).then(setLives);
-    if (site.mains) Promise.all([ask(site.mains.all), ask(site.mains.part)]).then(([all, part]) => setSupply({ all: all ?? null, part: part ?? null }));
-  }, []);
-  const silent = lives?.filter(l => !l?.state || l.latest.stopped).length ?? 0;
+  // undefined: no answer yet.
+  const { systems, mains } = site, [answers, setAnswers] = useState<(Live | null | undefined)[]>([]);
+  useAnswers(REFRESH, [...systems, ...mains ? [mains.all, ...mains.part ? [mains.part] : []] : []].map(s => () => readLive(s)), (i, live) => setAnswers(old => Object.assign([...old], { [i]: live })));
+  const own = systems.map((_, i) => answers[i]), lives = own.some(l => l !== undefined) ? own : null, loading = own.includes(undefined);
+  const [all, part] = answers.slice(systems.length), supply: Supply | null = !mains || all === undefined || mains.part && part === undefined ? null : { all, part: part ?? null };
+  const silent = own.filter(l => l !== undefined && (!l?.state || l.latest.stopped)).length;
   // The main meter knows best: an inverter that is not connected to the grid always reads it as out.
   const main = supply?.all, out = main?.state && !main.latest.stopped ? !main.state.gridUp : lives?.some(l => l?.state && !l.state.gridUp) ?? false;
   useTab(site.config.title, silent ? `${silent} not reporting` : out ? "Grid out" : "", silent > 0 || out);
   return <div className="wrap">
-    <Header site={site} system={null} open={x => go(x, page ?? first)} demo={systems.every(s => s.demo)} tone={!lives ? "" : silent ? "old" : "live"}
-      status={!lives ? "Loading" : silent ? `${silent} of ${systems.length} not reporting` : `${systems.length} live`}>
+    <Header site={site} system={null} open={x => go(x, page ?? first)} demo={systems.every(s => s.demo)} tone={silent ? "old" : loading ? "" : "live"}
+      status={silent ? `${silent} of ${systems.length} not reporting` : loading ? "Loading" : `${systems.length} live`}>
       {tabs.length > 0 && <nav aria-label="Pages">{[undefined, ...tabs].map(id => <button key={id ?? ""} aria-current={id === page ? "page" : undefined} onClick={() => go(null, id ?? first)}>{id ? every.find(p => p.id === id)!.title : "Overview"}</button>)}</nav>}
     </Header>
     <main id="main" tabIndex={-1} aria-label={page ? `${every.find(p => p.id === page)!.title}, all inverters` : "All inverters"}>{page === "settings" ? <AllSettings site={site} lives={lives} /> : page === "automations" ? <AllAutomations site={site} /> : <Overview site={site} lives={lives} supply={supply} />}</main>
@@ -80,12 +78,16 @@ function All({ site, page, tabs, go, first }: { site: Site; /** One of SHARED. L
 }
 
 function Shell({ site, system, pages, wanted, go }: { site: Site; system: System; pages: typeof every; wanted: string | undefined; go(system: System | null, page: string): void }) {
-  const [live, setLive] = useState<Live | null>(null), [failed, setFailed] = useState(false);
+  const [own, setOwn] = useState<Live | null>(null), [main, setMain] = useState<Live | null>(), [failed, setFailed] = useState(false);
   const page = pages.find(p => p.id === wanted) ?? pages[0]!;
   const fail = useCallback((error: unknown) => { console.error(error); setFailed(true); }, []);
-  useEvery(REFRESH, () => {
-    Promise.all([readLive(system), site.mains && readLive(site.mains.all).catch(error => { console.error(error); return null; })]).then(([l, main]) => { setFailed(false); setLive(withMain(l, main)); }, fail);
-  }, []);
+  useAnswers(REFRESH, [system, ...site.mains ? [site.mains.all] : []].map(s => () => readLive(s)), (i, answer) => {
+    if (i) return setMain(answer);
+    setFailed(!answer);
+    if (answer) setOwn(answer);
+  });
+  // Not before the main meter has answered too: without it, an inverter that has no grid looks like an outage.
+  const live = useMemo(() => own && (!site.mains || main !== undefined) ? withMain(own, main) : null, [own, main, site]);
 
   const s = live?.state, stopped = live?.latest.stopped, gridUp = !!s?.gridUp || !!live?.noInput;
   useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : chargeOf(s)}${gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
