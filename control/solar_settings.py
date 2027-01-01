@@ -4,9 +4,11 @@
   GET  /settings/change   {"user": ...}: whether you are signed in. Behind your sign-in.
   POST /settings/change   {"inverter": 2, "setting": "...", "value": "..."}. Behind your sign-in.
                           Or {"automations": {"version": 3, "flows": [...]}}: all of them.
+                          Or {"tokens": {"version": 3, "add": 50}}: see tokens.py.
 
 It also runs the automations made on the page: automations.py. GET /settings has them, with what
 they did. An alert goes to the topic sun/alert, for Home Assistant or anything else to send on.
+And it counts down the prepaid units on the grid meter: tokens.py.
 
 It asks over MQTT, as Home Assistant does, and answers only once the inverter itself reports
 the new value. What can be changed, and to what, is decided by reader/inverter_bridge.py
@@ -32,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves it out
 import automations  # noqa: E402
+import tokens  # noqa: E402
 
 NAMES = ("output_source_priority", "charger_source_priority", "shutdown_battery_capacity",
          "to_grid_battery_capacity", "back_to_battery_capacity")
@@ -276,15 +279,31 @@ class Broker:
 
 
 class Settings:
-    def __init__(self, house, broker, origin, wait=WAIT, store=None):
-        self.house, self.broker, self.origin, self.timeout, self.store = house, broker, origin, wait, store
+    def __init__(self, house, broker, origin, wait=WAIT, store=None, tokens=None):
+        self.house, self.broker, self.origin, self.timeout, self.store, self.tokens = house, broker, origin, wait, store, tokens
         self.busy = threading.Lock()
 
     def show(self):
-        return {**self.house.show(), **({"automations": self.store.show()} if self.store else {})}
+        return {**self.house.show(), **({"automations": self.store.show()} if self.store else {}), **({"tokens": self.tokens.show()} if self.tokens else {})}
 
     def post(self, user, asked):
+        if "tokens" in asked:
+            return self.count(user, asked["tokens"])
         return self.automate(user, asked["automations"]) if "automations" in asked else self.change(user, asked)
+
+    def count(self, user, asked):
+        """What the grid meter shows, or what was bought for it."""
+        if self.tokens is None:
+            raise Failed(400, "Not understood.")
+        try:
+            self.tokens.change(asked)
+        except automations.Wrong as exc:
+            raise Failed(409, str(exc)) from exc
+        except OSError as exc:
+            print(f"{user!r}: tokens not saved: {exc}", flush=True)
+            raise Failed(500, "The server could not save it, so nothing was changed. Its disk may be full.") from exc
+        print(f"{user!r}: tokens {asked}", flush=True)
+        return {"tokens": self.tokens.show()}
 
     def automate(self, user, asked):
         """Keep these automations in place of the ones there are."""
@@ -394,11 +413,13 @@ def main(env=os.environ):
     house = House(readings=automations.Readings(place=place))
     broker = Broker(house, env["MQTT_ADDRESS"], 1883, env["MQTT_USERNAME"], env["MQTT_PASSWORD"])
     store = automations.Store(env["AUTOMATIONS"], json.loads(Path(__file__).with_name("automations.json").read_text(encoding="utf-8")))
-    settings = Settings(house, broker, env["ORIGIN"], store=store)
+    units = tokens.Tokens(str(Path(env["AUTOMATIONS"]).with_name("tokens.json")), house.readings, broker.tell)
+    settings = Settings(house, broker, env["ORIGIN"], store=store, tokens=units)
     engine = automations.Engine(store, house.readings, house.known, house.current,
                                 lambda inverter, setting, value, who: settings.change(who, {"inverter": inverter, "setting": setting, "value": value}), broker.tell)
     threading.Thread(target=broker.run, daemon=True).start()
     threading.Thread(target=engine.run, daemon=True).start()
+    threading.Thread(target=units.run, daemon=True).start()
     server = ThreadingHTTPServer(("", 8080), settings.handler())
     server.daemon_threads = True
     server.serve_forever()

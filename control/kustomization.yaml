@@ -6,6 +6,7 @@ configMapGenerator:
     files:
       - solar_settings.py
       - automations.py
+      - tokens.py
       - automations.json
     options:
       disableNameSuffixHash: true

@@ -22,6 +22,7 @@ const second = (query: string) => query.includes("inverter_2");
 
 let store: (query: string, signal?: AbortSignal | null) => Promise<Response> | undefined;
 let service: { version: number; flows: object[]; posted: { version: number; flows: { name: string; on: boolean }[] }[] };
+let tokens: { version: number; left: number | null; [more: string]: unknown } | undefined, bought: object[];
 let load: number, open: number, root: Root, host: HTMLElement;
 
 /** A store with everything in order. */
@@ -34,12 +35,18 @@ function answer(query: string) {
 }
 function settings(init?: RequestInit) {
   if (init?.method === "POST") {
-    const asked = JSON.parse(String(init.body)).automations;
+    const body = JSON.parse(String(init.body)), asked = body.automations;
+    if (body.tokens) {
+      bought.push(body.tokens);
+      if (body.tokens.version !== tokens!.version) return reply({ error: "The tokens were changed meanwhile. Look at them again first." }, 409);
+      tokens = { ...tokens!, version: tokens!.version + 1, left: body.tokens.left ?? (tokens!.left ?? 0) + (body.tokens.add ?? 0), warn: body.tokens.warn ?? tokens!.warn };
+      return reply({ tokens });
+    }
     service.posted.push(asked);
     if (asked.version !== service.version) return reply({ error: "The automations were changed somewhere else. Load the page again." }, 409);
     service.version++; service.flows = asked.flows;
   }
-  return reply({ user: "me", inverters: {}, automations: { version: service.version, flows: service.flows, log: [] } });
+  return reply({ user: "me", inverters: {}, tokens, automations: { version: service.version, flows: service.flows, log: [] } });
 }
 
 beforeEach(() => {
@@ -48,7 +55,7 @@ beforeEach(() => {
   vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; });  // on the same clock
   vi.spyOn(console, "error").mockImplementation(() => {});
   Element.prototype.scrollIntoView = () => {};
-  store = () => undefined; load = 500; open = 0;
+  store = () => undefined; load = 500; open = 0; tokens = undefined; bought = [];
   service = { version: 1, posted: [], flows: [{ id: "a", name: "Weak grid", scope: "each", wait: 10, on: true, root: { id: "r", do: "nothing" } }] };
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://x/"), query = url.searchParams.get("query") ?? "";
@@ -164,4 +171,47 @@ it("nor when it has not heard of it yet, or was loaded again", async () => {
   await show("#house/automations", config(control));
   expect(host.querySelector<HTMLInputElement>("input.title")!.value).toBe("Other");
   expect(text()).toContain("Someone else changed the automations");
+});
+
+const grid = { ...control, mains: { name: "Main grid", topic: "meters_mains", source: { type: "victoria-metrics" } } };
+const counted = { version: 4, left: 21.5, perDay: 7, emptyAt: Date.UTC(2027, 0, 5, 14) / 1000, level: 0, warn: 3, last: null, counted: Date.UTC(2027, 0, 2, 12) / 1000 };
+async function put(label: string, value: string, name: string) {
+  const input = document.getElementById([...host.querySelectorAll("label")].find(l => l.textContent === label)!.htmlFor) as HTMLInputElement;
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  if (button(name)) await press(name);
+}
+
+it("shows the grid tokens, and adds what was bought once", async () => {
+  tokens = counted;
+  await show("#all", config(grid));
+  expect(text()).toMatch(/21\.5 kWh.*3 days.*Until Tue,? 5 Jan/);
+  await put("Units bought", "50.4", "Add");
+  expect(bought).toEqual([{ version: 4, add: 50.4 }]);
+  expect(text()).toContain("71.9 kWh");
+  expect(text()).toContain("50.4 kWh added.");
+  await put("Warn me before they run out", "5", "Change");
+  expect(bought[1]).toEqual({ version: 5, warn: 5 });
+  expect(text()).toContain("You will hear of it 5 days before.");
+  expect(button("Change")).toBeUndefined();
+  tokens = { ...tokens, version: 9 };   // on another device
+  await put("Units bought", "50.4", "Add");
+  expect(text()).toContain("The tokens were changed meanwhile.");
+});
+
+it("asks what the meter shows first, and says when nothing is counted", async () => {
+  tokens = { ...counted, left: null, perDay: null, emptyAt: null };
+  await show("#all", config(grid));
+  expect(text()).not.toContain("Units bought");
+  await put("The meter shows", "-1", "Set");
+  expect(bought).toEqual([]);
+  await put("The meter shows", "0", "Set");
+  expect(bought).toEqual([{ version: 4, left: 0 }]);
+  expect(text()).toContain("These should be used up.");
+  await pass(1000);
+  expect(text()).toContain("Not counting: the main grid meter has not been heard since");
+});
+
+it("has no grid tokens where the service does not count them", async () => {
+  await show("#all", config(grid));
+  expect(text()).not.toContain("Grid tokens");
 });

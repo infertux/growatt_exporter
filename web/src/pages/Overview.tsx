@@ -7,6 +7,7 @@ import { Legend, type LegendEntry } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
 import { ChargeBar } from "../components/BatteryBar";
 import { Flow } from "../components/Flow";
+import { GridTokens } from "../components/GridTokens";
 import { Icon, type IconName } from "../components/icons";
 import { Choices, Panel } from "../components/ui";
 import { Mains, type Supply } from "./Mains";
@@ -40,6 +41,7 @@ export function Overview({ site, lives, supply }: { site: Site; /** undefined: n
       <Together systems={site.systems} lives={lives} />
       <div className="grid cards">{site.systems.map((s, i) => <HereContext key={s.config.id} value={{ ...here, system: s }}><Card live={lives?.[i] && withMain(lives[i], supply?.all)} loading={lives?.[i] === undefined} others={states?.some((x, k) => k !== i && x != null && x.load > IDLE) ?? false} /></HereContext>)}</div>
       {site.mains && <Mains {...site.mains} supply={supply} />}
+      {site.mains && site.config.control && <GridTokens control={site.config.control} />}
       <SideBySide systems={site.systems} />
       <Energy systems={site.systems} />
     </div>

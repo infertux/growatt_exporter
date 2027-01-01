@@ -131,6 +131,15 @@ def sun(noon, lat, lon):
     return (transit - half - unix) * 86400, (transit + half - unix) * 86400
 
 
+def write_whole(path, kept):
+    """As JSON, and never half of it: the old file stays until the new one is on the disk."""
+    with open(f"{path}.new", "w", encoding="utf-8") as file:
+        json.dump(kept, file, ensure_ascii=False)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(f"{path}.new", path)
+
+
 class Readings:
     """The last of every reading, and when it came."""
 
@@ -163,6 +172,11 @@ class Readings:
                     self.heard[key] = value, now
                 else:
                     self.heard.pop(key, None)
+
+    def last(self, key):
+        """The value and when it came, however old."""
+        with self.lock:
+            return self.heard.get(key, (None, 0))
 
     def values(self, inverter, now):
         def get(key, kind):
@@ -205,12 +219,7 @@ class Store:
     def write(self, **new):
         """The file, with `new` in place of what is in memory."""
         kept = {name: getattr(self, name) for name in ("version", "flows", "log", "settled", "tries")} | new
-        path = f"{self.path}.new"
-        with open(path, "w", encoding="utf-8") as file:
-            json.dump(kept, file, ensure_ascii=False)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(path, self.path)
+        write_whole(self.path, kept)
         self.unsaved = None
         return kept
 
