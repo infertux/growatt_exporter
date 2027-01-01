@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ago, useEvery } from "./core";
+import { ago, chargeOf, useEvery } from "./core";
 import type { Site, System } from "./core/config";
 import { readLive, withMain } from "./core/live";
 import { HereContext, REFRESH, type Live } from "./core/system";
@@ -88,7 +88,7 @@ function Shell({ site, system, pages, wanted, go }: { site: Site; system: System
   }, []);
 
   const s = live?.state, stopped = live?.latest.stopped, gridUp = !!s?.gridUp || !!live?.noInput;
-  useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : `${s.charge}%`}${gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
+  useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : chargeOf(s)}${gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
     failed || !!live && (stopped || !gridUp));
 
   // On a phone not every tab fits.

@@ -127,8 +127,8 @@ class Srne(unittest.TestCase):
         port = SrnePort()
         got, counters = ib.read_srne(port)
         for topic, value in {
-            "battery_1/state_of_charge": 48, "battery_1/voltage": 26.4, "battery_1/current": -10.5,
-            "battery_1/power": -277, "inverter_1/pv_voltage_1": 172.0, "inverter_1/pv_current_1": 5.2,
+            "battery_1/state_of_charge": 48, "battery_1/voltage": 26.4, "battery_1/current": -14.8,
+            "battery_1/power": -391, "inverter_1/pv_voltage_1": 172.0, "inverter_1/pv_current_1": 5.2,
             "inverter_1/pv_power": 894, "inverter_1/load_power": 1160, "inverter_1/load_apparent_power": 1190,
             "inverter_1/load_percentage": 29, "inverter_1/grid_voltage": 239.1, "inverter_1/grid_frequency": 49.98,
             "inverter_1/grid_power": 0, "inverter_1/ac_output_voltage": 230.1, "inverter_1/ac_output_frequency": 50.01,
@@ -139,8 +139,8 @@ class Srne(unittest.TestCase):
         self.assertEqual({function for function, _, _ in port.asked}, {3})
 
     def test_charging_from_the_grid(self):
-        regs = {**SRNE, 0x0100: (48, 264, 0x10000 - 200, *SRNE[0x0100][3:])}
-        regs[0x0212] = (3850, 2391, 70, *SRNE[0x0212][3:12], 200, 29)
+        regs = {**SRNE, 0x0100: (48, 264, 0x10000 - 243, *SRNE[0x0100][3:])}
+        regs[0x0212] = (3850, 2391, 70, *SRNE[0x0212][3:12], 243, 29)
         got, _ = ib.read_srne(SrnePort(regs))
         self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (20.0, 528))
         self.assertEqual((got["inverter_1/battery_power_from_ac"], got["inverter_1/grid_power"]), (528, 1674))
@@ -170,7 +170,7 @@ class Srne(unittest.TestCase):
         regs = {**SRNE, 0x0100: (70, 277, 64543, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2416)}
         regs[0x0212] = (4365, 2268, 120, 5029, 2260, 120, 5029, 0, 0, 3, 3, 0, 966, 0)
         got, _ = ib.read_srne(SrnePort(regs))
-        self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (99.3, 2751))
+        self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (95.0, 2632))
 
     def test_measured_with_nothing_to_charge_from(self):
         regs = {**SRNE, 0x0100: (100, 265, 65493, 0, 0, 0, 0, 1641, 0, 0, 0, 0, 0, 0, 0)}
@@ -178,6 +178,13 @@ class Srne(unittest.TestCase):
         got, _ = ib.read_srne(SrnePort(regs))
         self.assertEqual((got["battery_1/current"], got["battery_1/power"]), (0, 0))
         self.assertEqual(got["inverter_1/ac_output_voltage"], 229.9)
+
+    def test_measured_at_rest_on_the_grid(self):
+        """On Solar only at night, 2027-01-02: all that came in went to the house."""
+        regs = {**SRNE, 0x0100: (24, 260, 65493, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)}
+        regs[0x0212] = (3718, 2374, 16, 5035, 2359, 16, 5035, 0, 0, 326, 380, 0, 43, 8)
+        got, _ = ib.read_srne(SrnePort(regs))
+        self.assertEqual((got["battery_1/power"], got["inverter_1/battery_power_from_ac"]), (0, 0))
 
     def test_an_impossible_setting_is_left_out(self):
         self.assertNotIn("inverter_1/to_grid_battery_capacity", ib.read_srne_settings(SrnePort({**SRNE, 0xE01F: (62771,)})))
@@ -225,6 +232,25 @@ class Srne(unittest.TestCase):
     def test_a_model_without_the_fault_registers_still_has_a_charge(self):
         regs = {start: values for start, values in SRNE.items() if start != 0x0204}
         self.assertEqual(ib.read_srne(SrnePort(regs))[0]["battery_1/state_of_charge"], 48)
+
+
+class Tenths(unittest.TestCase):
+    def after(self, *rounds, every=36):
+        """What it says after (whole percent, watts) every 36 seconds, on 7.2 kWh: 720 W is 0.1%."""
+        tenths = ib.Tenths(7.2)
+        return [tenths.add({"battery_1/state_of_charge": whole, "battery_1/power": watts}, i * every)[tenths.TOPIC]
+                for i, (whole, watts) in enumerate(rounds)]
+
+    def test_counts_from_where_the_percent_changed(self):
+        self.assertEqual(self.after((25, -720), (24, -720), (24, -1440), (24, -720), (24, 0)), [None, 24.9, 24.7, 24.6, 24.6])
+        self.assertEqual(self.after((24, 720), (25, 720), (25, 720)), [None, 25.0, 25.1])
+
+    def test_stays_in_the_percent_of_the_inverter(self):
+        self.assertEqual(self.after((25, 0), (24, 0), (24, -72000), (24, 72000)), [None, 24.9, 24.0, 24.9])
+
+    def test_unknown_after_a_jump_or_a_silence(self):
+        self.assertEqual(self.after((50, 0), (49, 0), (40, 0), (None, 0), (40, 0)), [None, 49.9, None, None, None])
+        self.assertEqual(self.after((50, 0), (49, 0), every=61), [None, None])
 
 
 SHUTDOWN, TO_GRID, BACK = (f"inverter_1/{name}_battery_capacity" if name != "back" else "inverter_1/back_to_battery_capacity"
