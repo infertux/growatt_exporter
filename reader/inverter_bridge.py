@@ -404,8 +404,8 @@ def decode_settings(regs):
 # Seen on an HF2440S130-H on 2027-01-01:
 #   - it counts discharge as positive, as SRNE's document says: -99 A while the grid charged
 #     it with 97 A and its voltage and charge rose.
-#   - with no sun and no grid it still claims to charge, with about 4 A. Nothing can charge it
-#     then, so that is taken for 0.
+#   - it always claims 4.3 A more into the battery than there is. At rest it says 4.3 A, with
+#     and without the grid. In use it says about 84 W less than the load alone takes.
 #   - one answer in five is damaged. Some are wrong with a right checksum: a block of only
 #     zeros, or a charge of 31881%. So each block is checked, and asked for again. A setting
 #     counts once three answers agree, or one agrees with what it was: see steady().
@@ -435,6 +435,9 @@ SRNE_WRITABLE = {
 
 SRNE_FAULTS = 0x0204, 4  # first register, how many: the codes of the faults it has now, or 0
 NO_BATTERY_LINK = 58
+
+
+SRNE_AMPS_TOO_MANY = 43  # tenths of an ampere
 
 
 def s16(value):
@@ -505,10 +508,8 @@ def check_srne_order(port, suffix, option):
 
 def decode_srne(regs):
     """Topic suffix -> number, from register -> value."""
-    soc, volts, current = regs[0x0100], regs[0x0101] / 10, -s16(regs[0x0102]) / 10
+    soc, volts, current = regs[0x0100], regs[0x0101] / 10, (-s16(regs[0x0102]) - SRNE_AMPS_TOO_MANY) / 10
     grid_volts, solar = regs[0x0213] / 10, regs[0x0109]
-    if current > 0 and grid_volts < 50 and not solar:
-        current = 0.0
     return {
         "battery_1/current": current,
         "battery_1/power": round(volts * current),
@@ -517,7 +518,7 @@ def decode_srne(regs):
         "inverter_1/ac_output_frequency": regs[0x0218] / 100,
         "inverter_1/ac_output_voltage": regs[0x0216] / 10,
         "inverter_1/battery_current": current,
-        "inverter_1/battery_power_from_ac": round(volts * regs[0x021E] / 10),
+        "inverter_1/battery_power_from_ac": round(volts * max(regs[0x021E] - SRNE_AMPS_TOO_MANY, 0) / 10),
         "inverter_1/battery_voltage": volts,
         "inverter_1/grid_frequency": regs[0x0215] / 100,
         # It reports no watts for the grid. This is volts times amps, so a little high.
@@ -600,6 +601,36 @@ class Energy:
                 self.kwh[topic] += watts(values) * (now - self.at) / 3.6e6
         self.at = now
         return {**values, **{topic: round(kwh, 3) for topic, kwh in self.kwh.items()}}
+
+
+class Tenths:
+    """The charge with a decimal, for an inverter that gives whole percents. An estimate: known
+    once the percent has changed, and from there counted from the battery's power. It never
+    leaves the percent that the inverter gives, and has a topic of its own: what shuts servers
+    down reads the inverter's."""
+
+    MAX_GAP = 60  # seconds; after a longer silence the power in between is unknown
+    TOPIC = "battery_1/state_of_charge_estimate"
+
+    def __init__(self, capacity):
+        self.capacity = capacity  # kWh
+        self.whole = self.charge = self.at = None
+
+    def add(self, values, now=None):
+        now = time.monotonic() if now is None else now
+        whole, before = values["battery_1/state_of_charge"], self.whole
+        gap = None if self.at is None else now - self.at
+        self.whole, self.at = whole, now
+        if whole is None or before is None or gap > self.MAX_GAP or abs(whole - before) > 1:
+            self.charge = None
+        elif whole != before:
+            self.charge = max(whole, before)
+        elif self.charge is not None:
+            self.charge += values["battery_1/power"] * gap / 36000 / self.capacity
+        if self.charge is not None:
+            self.charge = min(max(self.charge, whole), whole + 0.999, 100)
+        # Cut off, not rounded: 24.96 is still 24 to the inverter.
+        return {**values, self.TOPIC: None if self.charge is None else int(self.charge * 10 + 1e-6) / 10}
 
 
 def place(suffix, number):
@@ -891,9 +922,11 @@ def read_settings(port):
 
 
 class Make:
-    def __init__(self, maker, read, settings, dump, writable, **how):
+    def __init__(self, maker, read, settings, dump, writable, tenths=False, **how):
         """maker: manufacturer and model for Home Assistant. read: port -> readings, lifetime
-        counters; None for a reading that cannot be relied on now. how: for change_setting."""
+        counters; None for a reading that cannot be relied on now. tenths: estimate the charge's
+        decimal. how: for change_setting."""
+        self.tenths = tenths
         self.maker, self.read, self.settings, self.dump, self.writable, self.how = maker, read, settings, dump, writable, how
 
     def change(self, port, suffix, option):
@@ -902,7 +935,7 @@ class Make:
 
 GROWATT = Make(("Growatt", "Growatt SPF/SPE"), read_growatt, read_settings, dump, WRITABLE)
 MAKES = {"growatt-spf": GROWATT,
-         "srne": Make(("SRNE", "SRNE"), read_srne, read_srne_settings, dump_srne, SRNE_WRITABLE, now=steady, check=check_srne_order)}
+         "srne": Make(("SRNE", "SRNE"), read_srne, read_srne_settings, dump_srne, SRNE_WRITABLE, tenths=True, now=steady, check=check_srne_order)}
 
 
 class Bridge:
@@ -918,6 +951,12 @@ class Bridge:
         self.control = control
         self.mqtt = None
         self.energy = Energy()
+        self.tenths = Tenths(capacity) if make.tenths and capacity else None
+
+    def count(self, values):
+        """The readings with what is counted from them."""
+        values = self.energy.add(values)
+        return self.tenths.add(values) if self.tenths else values
 
     def lost_broker(self, exc):
         print(f"broker: {exc}", flush=True)
@@ -979,7 +1018,7 @@ class Bridge:
             started = time.monotonic()
             try:
                 asked = self.obey()
-                values = self.energy.add(self.make.read(self.port)[0])
+                values = self.count(self.make.read(self.port)[0])
                 settings = self.make.settings(self.port) if asked or count % self.SETTINGS_EVERY == 0 else {}
                 if self.publish(values, settings):
                     good, count = time.monotonic(), count + 1
@@ -1010,7 +1049,7 @@ class MetricsBridge(Bridge):
                 print("serial port open", flush=True)
             asked = self.obey()
             values, counters = self.make.read(self.port)
-            values = self.energy.add(values)
+            values = self.count(values)
             settings = self.make.settings(self.port) if asked or count % self.SETTINGS_EVERY == 0 else {}
         except ModbusError as exc:
             print(f"inverter: {exc}", flush=True)
