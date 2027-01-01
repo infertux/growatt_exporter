@@ -80,7 +80,7 @@ They share the driver. Tell their series apart with `match`: see [Several invert
 | Reading | Meaning |
 |---|---|
 | `loadPower`, `solarPower`, `gridPower` | W, never below zero |
-| `batteryPower`, `batteryAmps` | above zero while charging |
+| `batteryPower`, `batteryAmps` | above zero while charging, below it in use. The page never shows the minus: it draws "From battery" and "Into battery" as two lines, and says "charging" or "in use" beside an amount |
 | `charge`, `offAt`, `toGridAt`, `backAt` | %, from 0 to 100 |
 | `gridVolts` | below 50 V counts as a power cut; change that with `gridVolts` in `config.json` |
 | `energy` | counters that only rise, or start again from 0 |

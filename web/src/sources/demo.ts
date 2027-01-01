@@ -4,7 +4,7 @@ import type { SourceKind } from ".";
 
 /* A made-up house, for working on the page without an inverter. The same seed always gives the same house. */
 const STEP = 300, SPAN = 62, KWH = 5.1, OFF = 15, TO_GRID = 20, BACK = 30;
-interface Moment extends Record<Energy, number> { loadPower: number; solarPower: number; gridPower: number; gridVolts: number; batteryPower: number; charge: number; temperature: number; forecastPower: number }
+interface Moment extends Record<Energy, number> { loadPower: number; solarPower: number; gridPower: number; gridVolts: number; batteryPower: number; fromBattery: number; intoBattery: number; charge: number; temperature: number; forecastPower: number }
 
 /** options: seed, a number; part, only the heavy loads of that house. */
 export const demo: SourceKind = {
@@ -27,7 +27,7 @@ export const demo: SourceKind = {
         if (charge <= OFF && batteryPower < 0) batteryPower = 0;
         const h = STEP / 3600 / 1000;
         charge = Math.min(100, Math.max(0, charge + batteryPower * h / KWH * 100));
-        made.push({ loadPower, solarPower, gridPower, batteryPower, charge, gridVolts: up ? 228 + 10 * noise(i + .2) : 0, temperature: 30 + solarPower / 120 + 2 * noise(i + .3), forecastPower: 2600 * clear,
+        made.push({ loadPower, solarPower, gridPower, batteryPower, fromBattery: Math.max(0, -batteryPower), intoBattery: Math.max(0, batteryPower), charge, gridVolts: up ? 228 + 10 * noise(i + .2) : 0, temperature: 30 + solarPower / 120 + 2 * noise(i + .3), forecastPower: 2600 * clear,
           used: loadPower * h, solar: solarPower * h, grid: gridPower * h, into: Math.max(0, batteryPower) * h, out: Math.max(0, -batteryPower) * h });
       }
     };

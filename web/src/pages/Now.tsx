@@ -1,11 +1,11 @@
-import { DAY, HM, kW, nights, now, percent, useHere, useLoad } from "../core";
+import { DAY, HM, W, kW, nights, now, percent, useHere, useLoad } from "../core";
 import { BatteryBar } from "../components/BatteryBar";
 import { Flow } from "../components/Flow";
 import { GridMonth } from "../components/GridMonth";
-import { Legend } from "../components/Legend";
+import { Legend, type LegendEntry } from "../components/Legend";
 import { LineChart, type Band } from "../components/LineChart";
 import { Today } from "./Today";
-import { harvest, lastDay, powerFormat, powerLegend, powerOf, readSeries } from "./power";
+import { harvest, lastDay, powerLegend, powerOf, readSeries } from "./power";
 
 export function Now() {
   const { live, system } = useHere(), grid = system.driver.metrics.gridVolts != null;
@@ -43,8 +43,8 @@ function LastDay() {
   };
   const span = got?.span ?? lastDay();
   return <section className="panel">
-    <div className="top"><h2>Last 24 hours</h2><Legend name="now" entries={[...powerLegend(driver), ...got?.forecast ? [["Solar forecast", "solar", "dash"] as const] : [], ...site.place ? [["Night", "ink-2", "band"] as const] : [], ...driver.metrics.gridVolts ? [["Grid out", "bad", "band"] as const] : []].map(e => [...e] as [string, "ink", "band"])} /></div>
-    <LineChart {...span} series={got?.power} bands={got?.bands} height={270} format={powerFormat} axis={kW} zero area="Battery" legend="now" />
+    <div className="top"><h2>Last 24 hours</h2><Legend name="now" entries={[...powerLegend(driver), ...got?.forecast ? [["Solar forecast", "solar", "dash"] as const] : [], ...site.place ? [["Night", "ink-2", "band"] as const] : [], ...driver.metrics.gridVolts ? [["Grid out", "bad", "band"] as const] : []].map(e => [...e] as LegendEntry)} /></div>
+    <LineChart {...span} series={got?.power} bands={got?.bands} height={270} format={W} axis={kW} zero area="From battery" legend="now" />
     {battery && <>
       <div className="top" style={{ marginTop: 18 }}><h2>Battery charge</h2><span className="note" style={{ margin: 0 }}>{said()}</span></div>
       <LineChart {...span} series={got && [{ name: "Charge", colour: "battery", points: got.charge }]} bands={got?.bands} height={130} format={percent} lo={0} hi={100} area legend="now" levels={live?.levels}

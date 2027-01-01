@@ -1,9 +1,10 @@
-import { DAY, W, now, type Colour, type Energy, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
+import { DAY, now, reports, type Colour, type Energy, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
 import type { Series } from "../components/LineChart";
 import type { LegendEntry } from "../components/Legend";
 
-/** The four flows, on every chart and in every table in this order and these colours. */
-export const POWER: [name: string, colour: Colour, id: Reading][] = [["Load", "house", "loadPower"], ["Solar", "solar", "solarPower"], ["Grid", "grid", "gridPower"], ["Battery", "battery", "batteryPower"]];
+/** The flows, on every chart and in every table in this order and these colours. None is ever below zero:
+    the battery's two ways are two lines. */
+export const POWER: [name: string, colour: Colour, id: Reading, dashed?: boolean][] = [["Load", "house", "loadPower"], ["Solar", "solar", "solarPower"], ["Grid", "grid", "gridPower"], ["From battery", "battery", "fromBattery"], ["Into battery", "battery", "intoBattery", true]];
 /** For lines that are batteries or inverters, by their order. */
 export const LINES: Colour[] = ["battery", "battery-2", "house", "solar"];
 /** One for each of any number of inverters. After the fourth the colours come round again, dashed. */
@@ -15,15 +16,14 @@ export function added(lines: Point[][]): Point[] {
   return [...sum].sort((a, b) => a[0] - b[0]);
 }
 /** Those of them this inverter reports. */
-export const powerOf = (driver: InverterDriver) => POWER.filter(([, , id]) => driver.metrics[id]);
-export const powerLegend = (driver: InverterDriver) => powerOf(driver).map(([name, colour]): LegendEntry => [name === "Battery" ? "Battery, below 0 in use" : name, colour]);
+export const powerOf = (driver: InverterDriver) => POWER.filter(([, , id]) => reports(driver, id));
+export const powerLegend = (driver: InverterDriver) => powerOf(driver).map(([name, colour, , dashed]): LegendEntry => [name, colour, dashed ? "dash" : undefined]);
 const ENERGY_BARS: [Energy, string, Colour][] = [["used", "Used", "house"], ["solar", "Solar made", "solar"], ["grid", "From grid", "grid"], ["out", "From battery", "battery"]];
 export const barsOf = (driver: InverterDriver) => ENERGY_BARS.filter(([key]) => driver.energy[key]);
 export const energyLegend = (driver: InverterDriver) => barsOf(driver).map(([, name, colour]): LegendEntry => [name, colour]);
 
-export const powerFormat = (v: number, name: string) => name !== "Battery" || Math.abs(v) < 1 ? W(v) : `${W(Math.abs(v))} ${v > 0 ? "charging" : "in use"}`;
-export const readSeries = (source: Source, span: Span, list: [string, Colour, Reading][]): Promise<Series[]> =>
-  Promise.all(list.map(async ([name, colour, id]) => ({ name, colour, points: await source.series(id, span) })));
+export const readSeries = (source: Source, span: Span, list: typeof POWER): Promise<Series[]> =>
+  Promise.all(list.map(async ([name, colour, id, dashed]) => ({ name, colour, dashed, points: await source.series(id, span) })));
 
 /* A forecast is often for an array of another size, and the inverter only takes what the
    house and battery can use. So scale it by what the panels really made against it over

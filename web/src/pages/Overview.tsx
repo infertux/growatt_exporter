@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ADDED, DM, ENERGIES, IDLE, W, ago, describeHouse, hours, kW, kwh, now, percent, watts, useHere, useLoad, type Colour, type Energies, type Energy, type Reading, type Site, type System } from "../core";
+import { ADDED, DM, ENERGIES, IDLE, W, ago, describeHouse, hours, kW, kwh, now, percent, reports, watts, useHere, useLoad, type Colour, type Energies, type Energy, type Reading, type Site, type System } from "../core";
 import { withMain } from "../core/live";
 import { HereContext, type Live } from "../core/system";
 import { BarChart, type Row } from "../components/BarChart";
@@ -86,8 +86,8 @@ const ALL = "All together";
 const COMPARE: Record<string, Reading> = { ...Object.fromEntries(POWER.map(([name, , id]) => [name, id])), Charge: "charge" };
 
 function SideBySide({ systems }: { systems: System[] }) {
-  const names = Object.keys(COMPARE).filter(n => systems.some(s => s.driver.metrics[COMPARE[n]!])), [picked, pick] = useState(names.includes("Solar") ? "Solar" : names[0]!), id = COMPARE[picked]!;
-  const shown = systems.map((s, i) => ({ s, ...lineOf(i) })).filter(x => x.s.driver.metrics[id]), sums = ADDED.has(id) && shown.length > 1;
+  const names = Object.keys(COMPARE).filter(n => systems.some(s => reports(s.driver, COMPARE[n]!))), [picked, pick] = useState(names.includes("Solar") ? "Solar" : names[0]!), id = COMPARE[picked]!;
+  const shown = systems.map((s, i) => ({ s, ...lineOf(i) })).filter(x => reports(x.s.driver, id)), sums = ADDED.has(id) && shown.length > 1;
   const got = useLoad(async () => {
     const span = lastDay();
     return { id, span, series: await Promise.all(shown.map(async ({ s, colour, dashed }) => ({ name: s.config.name, colour, dashed, points: await s.source.series(id, span).catch(nothing) ?? [] }))) };
@@ -100,7 +100,7 @@ function SideBySide({ systems }: { systems: System[] }) {
   </Panel>;
 }
 
-const KWH: Record<string, Energy> = { "Solar made": "solar", Used: "used", "From grid": "grid", "Into battery": "into", "Out of battery": "out" };
+const KWH: Record<string, Energy> = { "Solar made": "solar", Used: "used", "From grid": "grid", "Into battery": "into", "From battery": "out" };
 interface Whole { at: number; end: number; today: boolean; /** By inverter, in the order of the systems. null: no usable readings. */ energy: (Energies | null)[] }
 
 /** kWh by day and by month: every inverter's own, and what they come to. */
