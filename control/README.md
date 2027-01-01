@@ -22,6 +22,8 @@ Python 3.13, with nothing to install: `python3 -I solar_settings.py`. It listens
 
 Run only one: each would run the automations.
 
+An automation changes one setting of an inverter at most 12 times in 24 hours, and tries at most every 5 minutes. After a try that fails it waits longer each time, up to an hour. Saving the automations ends that longer wait. The same alert comes at most every 30 minutes. If the disk is full, changes made on the page are refused, and the saved automations run on.
+
 ## In front of it
 
 **It has no login of its own.** It believes the header `X-authentik-username`, so only your proxy may be able to reach it, and the proxy has to:

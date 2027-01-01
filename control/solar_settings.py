@@ -298,6 +298,9 @@ class Settings:
             self.store.replace(asked.get("version"), flows)
         except automations.Wrong as exc:
             raise Failed(409, str(exc)) from exc
+        except OSError as exc:
+            print(f"{user!r}: automations not saved: {exc}", flush=True)
+            raise Failed(500, "The server could not save them, so the old ones still run. Its disk may be full.") from exc
         print(f"{user!r}: automations, on: {[flow['name'] for flow in flows if flow['on']]}", flush=True)
         return {"automations": self.store.show()}
 
