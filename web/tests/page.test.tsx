@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { makeSite } from "../src/core/config";
 import type { SiteConfig } from "../src/core/types";
+import demoConfig from "../public/config.json";
 
 const config = (more: Partial<SiteConfig> = {}): SiteConfig => ({
   title: "Solar", timeZone: "Africa/Nairobi",
@@ -164,4 +165,16 @@ it("nor when it has not heard of it yet, or was loaded again", async () => {
   await show("#house/automations", config(control));
   expect(host.querySelector<HTMLInputElement>("input.title")!.value).toBe("Other");
   expect(text()).toContain("Someone else changed the automations");
+});
+
+it("says what solar to expect, and nothing of it when there are too few readings", async () => {
+  await show("#house", demoConfig as unknown as SiteConfig);
+  expect(text()).toContain("Solar today and tomorrow");
+  expect(text()).toMatch(/Solar still to come today\d/);
+  expect(text()).toMatch(/Solar expected tomorrow\d/);
+  act(() => root.unmount());
+  start();
+  await show("#house");
+  expect(text()).toContain("Most solar today");
+  expect(text()).not.toMatch(/Solar today and tomorrow|expected tomorrow/);
 });

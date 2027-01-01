@@ -1,4 +1,4 @@
-import { DAY, now, reports, type Colour, type Energy, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
+import { DAY, learnFrom, now, predict, reports, type Ahead, type Clock, type Colour, type Energy, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
 import type { Series } from "../components/LineChart";
 import type { LegendEntry } from "../components/Legend";
 
@@ -32,6 +32,14 @@ export async function harvest({ driver, source, demo }: System): Promise<number>
   if (!demo && !driver.metrics.forecastPower) return 0;
   const [made, said] = await Promise.all([source.average("solarPower", 14 * DAY), source.average("forecastPower", 14 * DAY)]);
   return made && said && made > 0 ? Math.min(1.2, +(made / said).toFixed(3)) : 0;
+}
+/** What the panels should still make today and tomorrow, with what they have made today. null: there are no panels, or too few days to go by. */
+export async function solarAhead({ driver, source, since, wrongClock }: System, clock: Clock, t: number): Promise<Ahead & { made: Point[] } | null> {
+  const span = driver.metrics.solarPower ? learnFrom(t, clock, since) : null;
+  if (!span) return null;
+  const made = await source.series("solarPower", span), today = clock.midnight(t);
+  const ahead = predict(made, t, clock, day => wrongClock.some(([a, b]) => day >= a && day < b));
+  return ahead && { ...ahead, made: made.filter(([at]) => at > today) };
 }
 /** The last 24 hours, up to the last whole step. */
 export function lastDay(step = 300): Span { const t1 = Math.floor(now() / step) * step; return { t0: t1 - DAY, t1, step }; }

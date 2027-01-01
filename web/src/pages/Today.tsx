@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { DAY, HM, kwh, now, useHere, useLoad, watts, type Colour, type Energies, type Energy, type InverterDriver, type Point } from "../core";
+import { DAY, HM, W, kW, kwh, now, useHere, useLoad, watts, type Colour, type Energies, type Energy, type InverterDriver, type Point } from "../core";
 import { BarChart } from "../components/BarChart";
 import { Legend } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
 import { Chip, Panel, Part, tint } from "../components/ui";
-import { barsOf, energyLegend, harvest } from "./power";
+import { barsOf, energyLegend, harvest, solarAhead } from "./power";
 
 type Total = Energy | "free";
 const TOTALS: [key: Total, name: string, colour: Colour][] = [["used", "Used", "house"], ["solar", "Solar made", "solar"], ["grid", "From grid", "grid"], ["into", "Into battery", "battery"], ["out", "From battery", "battery"], ["free", "Without grid", "ink-2"]];
@@ -23,10 +23,12 @@ export function Today() {
   const { system, clock, site } = useHere(), { source, driver } = system;
   const got = useLoad(async () => {
     const t = now(), start = clock.midnight(t), before = clock.addDays(t, -1), span = Math.max(60, t - start);
-    const [today, then, all, month, load, sun, left, k, steps] = await Promise.all([source.energy(span, t), source.energy(span, before + span), source.energy(start - before, start), source.energy(Math.max(60, t - clock.monthStart(t)), t),
-      source.peak("loadPower", span, t), source.peak("solarPower", span, t), driver.metrics.forecastLeft ? source.average("forecastLeft", 300) : null, harvest(system),
+    const [today, then, all, month, load, sun, left, k, ahead, steps] = await Promise.all([source.energy(span, t), source.energy(span, before + span), source.energy(start - before, start), source.energy(Math.max(60, t - clock.monthStart(t)), t),
+      source.peak("loadPower", span, t), source.peak("solarPower", span, t), driver.metrics.forecastLeft ? source.average("forecastLeft", 300) : null, harvest(system), solarAhead(system, clock, t),
       source.energySteps({ t0: before + STEP, t1: Math.floor((t - before) / STEP) * STEP + before, step: STEP })]);
-    return { t, start, before, today, then, all, month, load, sun, coming: k && left != null ? left * k : null, steps };
+    // A weather forecast knows more than the days before do.
+    const forecast = k && left != null ? left * k : null;
+    return { t, start, before, today, then, all, month, load, sun, ahead, forecast, coming: forecast ?? ahead?.left ?? null, steps };
   });
 
   const totals = TOTALS.filter(([k]) => k === "free" ? knowsFree(driver) : driver.energy[k]), bars = barsOf(driver);
@@ -65,6 +67,11 @@ export function Today() {
   return <>
     {totals.length > 0 && <Panel title="Today so far, against yesterday" side={<Legend name="today" entries={[["Today", "ink", "line"], ["Yesterday", "ink-2", "dash"]]} />}><dl className="multi">{totals.map(cell)}</dl></Panel>}
     {bars.length > 0 && <Panel title="Hour by hour today, kWh" side={<Legend name="energy" entries={energyLegend(driver)} />}><BarChart rows={hourly} bars={bars} height={200} format={v => `${v.toFixed(2)} kWh`} legend="energy" /></Panel>}
+    {got?.ahead && <Panel title="Solar today and tomorrow" side={<Legend name="ahead" entries={[["Solar", "solar", "line"], ["Expected", "solar", "dash"]]} />}>
+      <LineChart series={[{ name: "Solar", colour: "solar", points: got.ahead.made }, { name: "Expected", colour: "solar", points: got.ahead.points, dashed: true }]} t0={got.start} t1={clock.addDays(got.start, 2)} step={STEP}
+        height={200} format={W} axis={kW} zero area="Solar" legend="ahead" />
+      <p className="note">Expected from what the panels made on the last {got.ahead.days} whole days, not from the weather.</p>
+    </Panel>}
     <section className="panel clip"><dl className="today">{got && <>
       {site.tariff && knowsFree(driver) && (() => {
         const { symbol, perKwh } = site.tariff, money = (e: Energies) => { const f = free(e); return f == null ? "–" : Math.round(f * perKwh).toLocaleString(site.locale ?? "en-GB"); };
@@ -72,8 +79,9 @@ export function Today() {
       })()}
       <Highest name="Highest load today" peak={got.load} />{driver.metrics.solarPower && <Highest name="Most solar today" peak={got.sun} />}
       {got.coming != null && got.today.solar != null && <Cell name="Solar still to come today" value={kwh(got.coming)} unit="kWh">
-        <Part colour="solar" percent={100 * got.today.solar / Math.max(.01, got.today.solar + got.coming)} title="The forecast, scaled to what the panels really make" />{kwh(got.today.solar)} of {kwh(got.today.solar + got.coming)} kWh made
+        <Part colour="solar" percent={100 * got.today.solar / Math.max(.01, got.today.solar + got.coming)} title={got.forecast != null ? "The forecast, scaled to what the panels really make" : "From the days before, and how today has gone so far"} />{kwh(got.today.solar)} of {kwh(got.today.solar + got.coming)} kWh made
       </Cell>}
+      {got.ahead && <Cell name="Solar expected tomorrow" value={kwh(got.ahead.tomorrow)} unit="kWh">{kwh(got.ahead.range[0])} to {kwh(got.ahead.range[1])} kWh on most days</Cell>}
     </>}</dl></section>
   </>;
 }
