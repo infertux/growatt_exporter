@@ -7,14 +7,15 @@ import { chargeOf, fill, holes } from "../src/core/format";
 import { describeHouse } from "../src/core/house";
 import { describe, levelsOf, toState } from "../src/core/state";
 import { DAY, makeClock, nights } from "../src/core/time";
-import type { Readings, SiteConfig } from "../src/core/types";
+import { learnFrom, predict } from "../src/core/predict";
+import type { Point, Readings, SiteConfig } from "../src/core/types";
 import { drivers } from "../src/drivers";
 import { batteryDrivers } from "../src/drivers/batteries";
 import { growattSpf } from "../src/drivers/growatt-spf";
 import { meter } from "../src/drivers/meter";
 import { byMonth } from "../src/pages/Mains";
 import { pages } from "../src/pages";
-import { added, lineOf } from "../src/pages/power";
+import { added, lineOf, solarAhead } from "../src/pages/power";
 import { daily, queries } from "../src/sources/victoria-metrics";
 import demoConfig from "../public/config.json";
 
@@ -218,6 +219,56 @@ group("demo", () => {
     expect(days.energy.used.get(end)).toBeCloseTo(day.used!);
     expect(day.used! + day.into!).toBeCloseTo(day.solar! + day.grid! + day.out!, 1);
     expect(readings.charge).toBeGreaterThan(10);
+  });
+});
+
+group("predicting solar", () => {
+  const clock = makeClock("Africa/Nairobi"), today = clock.parse("2026-07-20"), noon = today + DAY / 2;
+  /** A day of 1000 W from 6 to 18, times `k`: 12 kWh. */
+  const day = (n: number, k = 1, until = DAY): Point[] => Array.from({ length: until / 900 }, (_, i): Point => { const s = (i + 1) * 900; return [clock.addDays(today, n) + s, s > 6 * 3600 && s <= 18 * 3600 ? 1000 * k : 0]; });
+  const past = (n: number, k: (i: number) => number = () => 1) => Array.from({ length: n }, (_, i) => day(i - n, k(i))).flat();
+  it("expects a usual day when today is usual", () => {
+    const a = predict([...past(14), ...day(0, 1, DAY / 2)], noon, clock)!;
+    expect(a).toMatchObject({ days: 14, range: [12, 12] });
+    expect(a.left).toBeCloseTo(6);
+    expect(a.tomorrow).toBeCloseTo(12);
+    expect([a.points[0]![0], a.points.at(-1)![0]]).toEqual([noon + 900, clock.addDays(today, 2)]);
+  });
+  it("expects less after a dark morning, and no more than the panels have made after a bright one", () => {
+    expect(predict([...past(14), ...day(0, .5, DAY / 2)], noon, clock)!.left).toBeCloseTo(4);   // (3 + 3) / (6 + 3)
+    expect(predict([...past(14), ...day(0, 2, DAY / 2)], noon, clock)!.left).toBeCloseTo(6);
+  });
+  it("counts only what is left of the step it is in, and nothing at night", () => {
+    expect(predict([...past(14), ...day(0, 1, DAY / 2)], noon + 450, clock)!.left).toBeCloseTo(5.875);
+    expect(predict([...past(14), ...day(0, 1, 20 * 3600)], today + 20 * 3600, clock)!.left).toBe(0);
+  });
+  it("leaves out days with holes and days it is told to, and then may not know", () => {
+    const holed = [...past(3), ...day(0, 1, DAY / 2)].filter(([t]) => t < today - DAY || t > today - DAY / 2);
+    expect(predict([...past(3), ...day(0, 1, DAY / 2)], noon, clock)!.days).toBe(3);
+    expect(predict(holed, noon, clock)).toBeNull();
+    expect(predict(past(4), noon, clock, d => d === clock.addDays(today, -1))!.days).toBe(3);
+  });
+  it("does not take a gap today for clouds", () => {
+    const gap = day(0, 1, DAY / 2).filter(([t]) => t < today + 7 * 3600 || t > today + 10 * 3600);
+    expect(predict([...past(14), ...gap], noon, clock)!.left).toBeCloseTo(6);
+  });
+  it("gives the range without the strangest day at each end", () => expect(predict(past(14, i => i === 0 ? 0 : i === 1 ? 3 : 1), noon, clock)!.range).toEqual([12, 12]));
+  it("has panels that never made anything make nothing", () => expect(predict(past(5, () => 0), noon, clock)).toMatchObject({ left: 0, tomorrow: 0 }));
+  it("keeps the time of day when the clock changes", () => {
+    const berlin = makeClock("Europe/Berlin"), t = berlin.parse("2026-03-30") + 900, from = berlin.addDays(t, -5), made: Point[] = [];
+    for (let at = from + 900; at <= t; at += 900) made.push([at, 100]);
+    expect(predict(made, t, berlin)!.days).toBe(5);
+  });
+  it("reads whole steps from midnight, and only since there are readings", () => {
+    expect(learnFrom(noon + 100, clock, today - 60 * DAY)).toEqual({ t0: today - 14 * DAY + 900, t1: noon, step: 900 });
+    expect(learnFrom(noon, clock, today - 5 * DAY)!.t0).toBe(today - 5 * DAY + 900);
+    expect(learnFrom(noon, clock, today - 2 * DAY)).toBeNull();
+  });
+  it("works on the demo", async () => {
+    const site = makeSite(demoConfig as unknown as SiteConfig), a = await solarAhead(site.systems[0]!, site.clock, Math.floor(Date.now() / 1000));
+    expect(a!.days).toBe(14);
+    expect(a!.tomorrow).toBeGreaterThanOrEqual(a!.range[0]);
+    expect(a!.tomorrow).toBeLessThanOrEqual(a!.range[1]);
   });
 });
 
