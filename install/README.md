@@ -19,7 +19,7 @@ CI follows the Docker, Linux and Kubernetes steps on every change here, the firs
 **Before you start**
 
 - It reads Growatt SPF inverters, SRNE inverters of one phase with one PV input, and SRNE batteries. The batteries' cable is optional.
-- SRNE inverters are new here and not yet tried on a real one. See [SRNE](#srne).
+- SRNE inverters are new here, tried on one HF2440S130-H. See [SRNE](#srne).
 - Only one program can read an inverter. Stop Solar Assistant, `growatt_exporter` or anything else that uses the cable.
 - Plug the cable in and find its name with `ls -l /dev/serial/by-id/`. If two cables have the same name there, use `/dev/serial/by-path/`, and from then on leave each in its own port.
 - The page has no login. Keep it on your own network.
@@ -153,7 +153,7 @@ The page then opens on all of them added up, with a button for each one. Everyth
 - Tell the reader: `MORE=--make srne` in `inverter-1.env`, or `--make, srne` in the `command` in `compose.yaml`.
 - Tell the page: `"driver": "srne"` in `config.json`.
 
-Its registers come from SRNE's protocol and other open readers, not from an inverter we had. So compare once with the inverter's own screen, with the reader stopped:
+Its registers come from SRNE's protocol and other open readers, tried on one HF2440S130-H. So compare once with the inverter's own screen, with the reader stopped:
 
 ```bash
 python3 reader/inverter_bridge.py --make srne --port /dev/serial/by-id/usb-your-inverter-cable --once
