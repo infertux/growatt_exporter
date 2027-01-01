@@ -5,7 +5,9 @@ import type { Site, System } from "./config";
 import type { Latest, SiteConfig } from "./types";
 
 /** The moment, refreshed every 15 seconds. state is null until readings have come. */
-export interface Live { latest: Latest; state: State | null; levels: Level[]; next: Next | null; headline: string; why: string; idle: boolean }
+export interface Live { latest: Latest; state: State | null; levels: Level[]; next: Next | null; headline: string; why: string; idle: boolean;
+  /** The main meter says the grid is on, and this inverter gets none of it. So it is no outage. */
+  noInput?: boolean }
 
 export interface Here {
   site: SiteConfig;

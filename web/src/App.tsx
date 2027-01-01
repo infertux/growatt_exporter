@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ago, useEvery } from "./core";
 import type { Site, System } from "./core/config";
-import { readLive } from "./core/live";
+import { readLive, withMain } from "./core/live";
 import { HereContext, type Live } from "./core/system";
 import type { Supply } from "./pages/Mains";
 import { Overview } from "./pages/Overview";
@@ -74,11 +74,13 @@ function Shell({ site, system, pages, wanted, go }: { site: Site; system: System
   const [live, setLive] = useState<Live | null>(null), [failed, setFailed] = useState(false);
   const page = pages.find(p => p.id === wanted) ?? pages[0]!;
   const fail = useCallback((error: unknown) => { console.error(error); setFailed(true); }, []);
-  useEvery(15, () => { readLive(system).then(l => { setFailed(false); setLive(l); }, fail); }, []);
+  useEvery(15, () => {
+    Promise.all([readLive(system), site.mains && readLive(site.mains.all).catch(error => { console.error(error); return null; })]).then(([l, main]) => { setFailed(false); setLive(withMain(l, main)); }, fail);
+  }, []);
 
-  const s = live?.state, stopped = live?.latest.stopped;
-  useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : `${s.charge}%`}${s.gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
-    failed || !!live && (stopped || !s?.gridUp));
+  const s = live?.state, stopped = live?.latest.stopped, gridUp = !!s?.gridUp || !!live?.noInput;
+  useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : `${s.charge}%`}${gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
+    failed || !!live && (stopped || !gridUp));
 
   const View = page.View;
   return <HereContext value={{ site: site.config, clock: site.clock, system, live, fail }}>

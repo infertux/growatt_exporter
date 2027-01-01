@@ -1,6 +1,8 @@
 import { describe as group, expect, it } from "vitest";
 import { makeSite } from "../src/core/config";
 import { plain, shown, usable, warning } from "../src/core/control";
+import { withMain } from "../src/core/live";
+import type { Live } from "../src/core/system";
 import { fill, holes } from "../src/core/format";
 import { describeHouse } from "../src/core/house";
 import { describe, levelsOf, toState } from "../src/core/state";
@@ -166,6 +168,12 @@ group("the house in words", () => {
     expect(describeHouse([one("Growatt", { gridVolts: 236 }), srne], null, null).says).not.toContain("grid is out");
     expect(describeHouse([srne], null, null).says).toContain("The grid is out.");
     expect(describeHouse([srne], grid(0, 0), null).says).toContain("The main grid is out.");
+  });
+  it("tells an inverter without grid from an outage, only while the main meter reports", () => {
+    const live = (gridVolts: number, stopped = false): Live => ({ latest: { readings: {}, age: 5, stopped }, state: toState({ loadPower: 1, gridVolts }, null, 50), levels: [], next: null, headline: "", why: "The grid is out.", idle: false });
+    expect(withMain(live(0), live(230))).toMatchObject({ noInput: true, why: "The grid is on, but none of it reaches this inverter." });
+    for (const main of [live(0), live(230, true), null]) expect(withMain(live(0), main).noInput).toBeUndefined();
+    expect(withMain(live(230), live(230)).noInput).toBeUndefined();
   });
   it("does without any inverter", () => expect(describeHouse([], grid(0), null)).toEqual({ headline: "No inverter is reporting", says: "The main grid is on." }));
 });

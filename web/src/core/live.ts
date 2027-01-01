@@ -13,3 +13,9 @@ export async function readLive({ source, driver, config, gridVolts }: System): P
     headline: !d ? "No readings" : stopped ? "Readings have stopped" : d.headline,
     why: !d ? "Nothing has arrived in the last few minutes." : stopped ? [before, config.stoppedHint].filter(Boolean).join(" ") : d.why };
 }
+
+/** The same, knowing what the meter on the main grid says. */
+export function withMain(live: Live, main: Live | null | undefined): Live {
+  if (!live.state || live.state.gridUp || live.latest.stopped || !main?.state?.gridUp || main.latest.stopped) return live;
+  return { ...live, noInput: true, why: live.why.replace("The grid is out.", "The grid is on, but none of it reaches this inverter.") };
+}

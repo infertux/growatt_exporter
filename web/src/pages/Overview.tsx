@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ADDED, DM, ENERGIES, IDLE, W, ago, describeHouse, hours, kW, kwh, now, percent, watts, useHere, useLoad, type Colour, type Energies, type Energy, type Reading, type Site, type System } from "../core";
+import { withMain } from "../core/live";
 import { HereContext, type Live } from "../core/system";
 import { BarChart, type Row } from "../components/BarChart";
 import { Legend, type LegendEntry } from "../components/Legend";
@@ -34,7 +35,7 @@ export function Overview({ site, lives, supply }: { site: Site; lives: (Live | n
     <p className="says">{house?.says}</p>
     <div className="stack">
       <Together systems={site.systems} lives={lives} />
-      <div className="grid cards">{site.systems.map((s, i) => <HereContext key={s.config.id} value={{ ...here, system: s }}><Card live={lives?.[i]} loading={!lives} mainOn={!!main?.gridUp} others={parts?.filter(p => p.state.load > IDLE && p.name !== s.config.name).map(p => p.name) ?? []} /></HereContext>)}</div>
+      <div className="grid cards">{site.systems.map((s, i) => <HereContext key={s.config.id} value={{ ...here, system: s }}><Card live={lives?.[i] && withMain(lives[i], supply?.all)} loading={!lives} others={parts?.filter(p => p.state.load > IDLE && p.name !== s.config.name).map(p => p.name) ?? []} /></HereContext>)}</div>
       {site.mains && <Mains {...site.mains} supply={supply} />}
       <SideBySide systems={site.systems} />
       <Energy systems={site.systems} />
@@ -64,15 +65,15 @@ function Together({ systems, lives }: { systems: System[]; lives: (Live | null)[
   </Panel>;
 }
 
-/** One inverter: its animation, its battery and what happens next. `mainOn`: the main meter says the grid is on. `others`: the inverters that carry load. */
-function Card({ live, loading, mainOn, others }: { live: Live | null | undefined; loading: boolean; mainOn: boolean; others: string[] }) {
-  const { system: { config, driver } } = useHere(), s = live?.state, ok = !!report(live), next = live?.next, noInput = mainOn && !!s && !s.gridUp;
+/** One inverter: its animation, its battery and what happens next. `others`: the inverters that carry load. */
+function Card({ live, loading, others }: { live: Live | null | undefined; loading: boolean; others: string[] }) {
+  const { system: { config, driver } } = useHere(), s = live?.state, ok = !!report(live), next = live?.next;
   // An idle inverter is a fault in a house with one. Here another may just be doing the work.
   const standby = ok && !!live?.idle && others.length > 0;
-  const why = standby ? `On standby${s?.outputVolts ? `, with its output on at ${Math.round(s.outputVolts)} V` : ""}: ${others.join(" and ")} ${others.length > 1 ? "carry" : "carries"} the house.` : live?.why && noInput ? live.why.replace("The grid is out.", "The grid is on, but none of it reaches this inverter.") : live?.why;
+  const why = standby ? `On standby${s?.outputVolts ? `, with its output on at ${Math.round(s.outputVolts)} V` : ""}: ${others.join(" and ")} ${others.length > 1 ? "carry" : "carries"} the house.` : live?.why;
   return <Panel className={ok || loading ? "" : "failed"} title={<a href={`#${config.id}`}>{config.name}</a>} side={<span className="unit">{driver.name}</span>}>
     <p className="note" style={{ margin: 0 }}>{loading ? "Loading" : !live ? "Its readings cannot be reached." : !s || !ok ? `${live.headline}. ${live.why}` : `${standby ? "On standby" : live.headline}. ${ago(live.latest.age ?? 0)}.`}</p>
-    {(loading || ok) && <Flow state={s ?? null} noInput={noInput} />}
+    {(loading || ok) && <Flow state={s ?? null} noInput={live?.noInput} />}
     {ok && s && <>
       {s.charge != null && <div className="charge"><div className="bar" role="img" aria-label={`Battery ${percent(s.charge)}`}><b style={{ width: `${s.charge}%` }} />
         {live!.levels.map(l => <span key={l.name} title={`${l.name} at ${l.at}%`} style={{ left: `${l.at}%`, ...tint(l.colour) }} />)}</div><b>{percent(s.charge)}</b></div>}
