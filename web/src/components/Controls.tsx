@@ -1,23 +1,24 @@
-import { useState } from "react";
-import { change, labelOf, readChangeable, shown, signedIn, SignedOut, usable, warning, type Changeable, type ControlConfig, type Setting } from "../core/control";
+import { useId, useState, type ReactNode } from "react";
+import { change, hintOf, labelOf, readChangeable, shown, signedIn, SignedOut, usable, warning, type Changeable, type ControlConfig, type Setting } from "../core/control";
 import { useEvery, useHere } from "../core";
 import { Panel } from "./ui";
 
-/** The settings that can be changed here. Nothing at all where the site has no service for it. */
-export function Controls() {
+/** The settings of this inverter that can be changed here. Nothing at all where the site has no service for it. */
+export function Controls({ title, children }: { title: ReactNode; children?: ReactNode }) {
   const { site: { control }, system: { config: { inverter, controlNote } } } = useHere();
-  return control && inverter != null ? <Change control={control} inverter={inverter} note={controlNote} /> : null;
+  return control && inverter != null ? <Change control={control} inverter={inverter} note={controlNote} title={title}>{children}</Change> : null;
 }
 
-function Change({ control, inverter, note }: { control: ControlConfig; inverter: number; note?: string }) {
+function Change({ control, inverter, note, title, children }: { control: ControlConfig; inverter: number; note?: string; title: ReactNode; children?: ReactNode }) {
   const [found, setFound] = useState<Changeable | null>(), [user, setUser] = useState<boolean>(), [busy, setBusy] = useState(false);
   const load = () => Promise.all([readChangeable(control, inverter).then(setFound), signedIn(control).then(setUser)])
     .catch(error => { console.error(error); setFound(null); });
   useEvery(30, () => { if (!busy) void load(); }, []);
 
-  if (found === undefined) return null;
+  if (found === undefined) return <Panel title={title}>{children}<p className="note">Loading</p></Panel>;
   const off = !found ? "Settings cannot be changed right now: the service that does it does not answer, or not for this inverter." : !found.online ? "Settings cannot be changed while the inverter is not being read." : "";
-  return <Panel title="Change settings" side={user === false && !off ? <a href={control.signIn + encodeURIComponent(location.href)}>Sign in to change</a> : undefined}>
+  return <Panel title={title} side={user === false && !off ? <a href={control.signIn + encodeURIComponent(location.href)}>Sign in to change</a> : undefined}>
+    {children}
     {off ? <p className="note">{off}</p> : <div className="controls">{found!.settings.map(s =>
       <Row key={s.name} setting={s} locked={!user || busy} apply={async value => {
         setBusy(true);
@@ -30,7 +31,7 @@ function Change({ control, inverter, note }: { control: ControlConfig; inverter:
 }
 
 function Row({ setting, locked, apply }: { setting: Setting; locked: boolean; apply(value: string): Promise<void> }) {
-  const { name, value: now, options, min, max } = setting, label = labelOf(name);
+  const { name, value: now, options, min, max } = setting, label = labelOf(name), id = useId(), hint = hintOf(name);
   /* wanted: what was picked and not yet sent. null: nothing, so the row follows the inverter. */
   const [wanted, setWanted] = useState<string | null>(null), [sure, setSure] = useState(false), [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
   const value = wanted ?? now ?? "", ready = usable(setting, value), warn = warning(name, value);
@@ -43,13 +44,13 @@ function Row({ setting, locked, apply }: { setting: Setting; locked: boolean; ap
     setWanted(null);
   };
   return <div className="control">
-    <label htmlFor={name}>{label}</label>
+    <div><label htmlFor={id}>{label}</label>{hint && <p className="hint" id={`${id}-hint`}>{hint}</p>}</div>
     {options
-      ? <select id={name} value={value} disabled={locked} onChange={e => pick(e.target.value)}>
+      ? <select id={id} aria-describedby={`${id}-hint`} value={value} disabled={locked} onChange={e => pick(e.target.value)}>
         {now == null && <option value="" disabled>{shown(setting, null)}</option>}
         {options.map(o => <option key={o} value={o}>{shown(setting, o)}</option>)}
       </select>
-      : <span className="amount"><input id={name} type="number" inputMode="numeric" min={min} max={max} step={1} value={value} disabled={locked} onChange={e => pick(e.target.value)} /> %</span>}
+      : <span className="amount"><input id={id} aria-describedby={`${id}-hint`} type="number" inputMode="numeric" min={min} max={max} step={1} value={value} disabled={locked} onChange={e => pick(e.target.value)} /> %</span>}
     {wanted != null && !sure && !locked && (ready
       ? <div className="ask"><button className="main" onClick={() => setSure(true)}>Change</button><button onClick={() => pick(now ?? "")}>Cancel</button></div>
       : <p className="ask">{options ? "" : `A whole number from ${min} to ${max}.`}</p>)}

@@ -1,9 +1,10 @@
 import type { ComponentType } from "react";
-import type { System } from "../core";
+import type { Site, System } from "../core";
 import { Batteries } from "./Batteries";
 import { Charts } from "./Charts";
 import { Inverter } from "./Inverter";
 import { Now } from "./Now";
+import { Settings, changeable } from "./Settings";
 import { Totals } from "./Totals";
 
 export interface Page {
@@ -12,7 +13,7 @@ export interface Page {
   title: string;
   View: ComponentType;
   /** Whether this inverter has it. Left out: yes. */
-  shown?(system: System): boolean;
+  shown?(system: System, site: Site): boolean;
 }
 
 /** Every page, in the order of the tabs. config.json can pick from them. */
@@ -22,4 +23,5 @@ export const pages: Page[] = [
   { id: "totals", title: "Totals", View: Totals },
   { id: "batteries", title: "Batteries", View: Batteries, shown: s => s.batteries != null },
   { id: "inverter", title: "Inverter", View: Inverter },
+  { id: "settings", title: "Settings", View: Settings, shown: (system, site) => changeable(site, system) },
 ];

@@ -4,7 +4,10 @@ import type { Level, Next, State } from "./index";
 import type { Site, System } from "./config";
 import type { Latest, SiteConfig } from "./types";
 
-/** The moment, refreshed every 15 seconds. state is null until readings have come. */
+/** Seconds between two looks at the moment, as often as the reader reads an inverter. */
+export const REFRESH = 5;
+
+/** The moment, refreshed every 5 seconds. state is null until readings have come. */
 export interface Live { latest: Latest; state: State | null; levels: Level[]; next: Next | null; headline: string; why: string; idle: boolean;
   /** The main meter says the grid is on, and this inverter gets none of it. So it is no outage. */
   noInput?: boolean }

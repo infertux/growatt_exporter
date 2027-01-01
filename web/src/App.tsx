@@ -2,29 +2,32 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { ago, useEvery } from "./core";
 import type { Site, System } from "./core/config";
 import { readLive, withMain } from "./core/live";
-import { HereContext, type Live } from "./core/system";
+import { HereContext, REFRESH, type Live } from "./core/system";
 import type { Supply } from "./pages/Mains";
 import { Overview } from "./pages/Overview";
 import { pages as every } from "./pages";
+import { AllSettings, changeable } from "./pages/Settings";
 
 /* The address after the #: a page, or a system and a page, as in #workshop/totals. With several
-   inverters, #all shows them together, and that is where the site opens. */
+   inverters, #all shows them together, and that is where the site opens; #all/settings has the settings of every one. */
 function useAddress(site: Site, pages: typeof every) {
   const read = () => {
     const parts = location.hash.slice(1).split("/"), system = site.systems.find(s => s.config.id === parts[0]), page = pages.find(p => p.id === parts[system ? 1 : 0])?.id;
+    if (parts[0] === "all" && site.systems.length > 1) return { system: null, page: parts[1] };
     return { system: system ?? (page || site.systems.length < 2 ? site.systems[0]! : null), page };
   };
   const [address, setAddress] = useState(read);
   useEffect(() => { const go = () => setAddress(read()); addEventListener("hashchange", go); return () => removeEventListener("hashchange", go); }, []);
-  const go = (system: System | null, page: string) => { location.hash = !system ? "all" : system === site.systems[0] ? page : `${system.config.id}/${page}`; };
+  const go = (system: System | null, page: string) => { location.hash = !system ? page === "settings" ? "all/settings" : "all" : system === site.systems[0] ? page : `${system.config.id}/${page}`; };
   return { ...address, go };
 }
 
 export function App({ site }: { site: Site }) {
   const chosen = useMemo(() => site.config.pages ? site.config.pages.flatMap(id => every.find(p => p.id === id) ?? []) : every, [site]);
   const { system, page, go } = useAddress(site, chosen);
-  if (!system) return <All site={site} go={x => go(x, chosen[0]!.id)} />;
-  return <Shell key={system.config.id} site={site} system={system} pages={chosen.filter(p => p.shown?.(system) ?? true)} wanted={page} go={go} />;
+  const canChange = chosen.some(p => p.id === "settings") && site.systems.some(s => changeable(site, s));
+  if (!system) return <All site={site} settings={page === "settings" && canChange} menu={canChange} go={go} first={chosen[0]!.id} />;
+  return <Shell key={system.config.id} site={site} system={system} pages={chosen.filter(p => p.shown?.(system, site) ?? true)} wanted={page} go={go} />;
 }
 
 function Header({ site, system, open, demo, status, tone, children }: { site: Site; system: System | null; open(system: System | null): void; demo: boolean; status: string; tone: "" | "old" | "live"; children?: ReactNode }) {
@@ -51,11 +54,11 @@ function useTab(title: string, badge: string, bad: boolean) {
   }, [title, badge, bad]);
 }
 
-function All({ site, go }: { site: Site; go(system: System | null): void }) {
+function All({ site, settings, menu, go, first }: { site: Site; /** Show the settings, not the readings. */ settings: boolean; menu: boolean; go(system: System | null, page: string): void; first: string }) {
   const { systems } = site, [lives, setLives] = useState<(Live | null)[] | null>(null), [supply, setSupply] = useState<Supply | null>(null);
   // Each by itself: a store that does not answer must not hide the other inverters.
   const ask = (s: System | null) => s && readLive(s).catch(error => { console.error(error); return null; });
-  useEvery(15, () => {
+  useEvery(REFRESH, () => {
     Promise.all(systems.map(ask)).then(setLives);
     if (site.mains) Promise.all([ask(site.mains.all), ask(site.mains.part)]).then(([all, part]) => setSupply({ all: all ?? null, part: part ?? null }));
   }, []);
@@ -64,9 +67,11 @@ function All({ site, go }: { site: Site; go(system: System | null): void }) {
   const main = supply?.all, out = main?.state && !main.latest.stopped ? !main.state.gridUp : lives?.some(l => l?.state && !l.state.gridUp) ?? false;
   useTab(site.config.title, silent ? `${silent} not reporting` : out ? "Grid out" : "", silent > 0 || out);
   return <div className="wrap">
-    <Header site={site} system={null} open={go} demo={systems.every(s => s.demo)} tone={!lives ? "" : silent ? "old" : "live"}
-      status={!lives ? "Loading" : silent ? `${silent} of ${systems.length} not reporting` : `${systems.length} live`} />
-    <main id="main" tabIndex={-1} aria-label="All inverters"><Overview site={site} lives={lives} supply={supply} /></main>
+    <Header site={site} system={null} open={x => go(x, settings ? "settings" : first)} demo={systems.every(s => s.demo)} tone={!lives ? "" : silent ? "old" : "live"}
+      status={!lives ? "Loading" : silent ? `${silent} of ${systems.length} not reporting` : `${systems.length} live`}>
+      {menu && <nav aria-label="Pages">{[["Overview", first], ["Settings", "settings"]].map(([title, page]) => <button key={title} aria-current={(title === "Settings") === settings ? "page" : undefined} onClick={() => go(null, page!)}>{title}</button>)}</nav>}
+    </Header>
+    <main id="main" tabIndex={-1} aria-label={settings ? "Settings of all inverters" : "All inverters"}>{settings ? <AllSettings site={site} lives={lives} /> : <Overview site={site} lives={lives} supply={supply} />}</main>
   </div>;
 }
 
@@ -74,7 +79,7 @@ function Shell({ site, system, pages, wanted, go }: { site: Site; system: System
   const [live, setLive] = useState<Live | null>(null), [failed, setFailed] = useState(false);
   const page = pages.find(p => p.id === wanted) ?? pages[0]!;
   const fail = useCallback((error: unknown) => { console.error(error); setFailed(true); }, []);
-  useEvery(15, () => {
+  useEvery(REFRESH, () => {
     Promise.all([readLive(system), site.mains && readLive(site.mains.all).catch(error => { console.error(error); return null; })]).then(([l, main]) => { setFailed(false); setLive(withMain(l, main)); }, fail);
   }, []);
 
