@@ -1,15 +1,17 @@
 import { useId, useState, type ReactNode } from "react";
 import { change, hintOf, labelOf, readChangeable, shown, signedIn, SignedOut, usable, warning, type Changeable, type ControlConfig, type Setting } from "../core/control";
 import { useEvery, useHere } from "../core";
+import { TARGETS, automate } from "../core/flow";
+import { begin } from "../pages/Automations";
 import { Panel } from "./ui";
 
 /** The settings of this inverter that can be changed here. Nothing at all where the site has no service for it. */
 export function Controls({ title, children }: { title: ReactNode; children?: ReactNode }) {
-  const { site: { control }, system: { config: { inverter, controlNote } } } = useHere();
-  return control && inverter != null ? <Change control={control} inverter={inverter} note={controlNote} title={title}>{children}</Change> : null;
+  const { site: { control }, system: { config: { inverter, controlNote, id } } } = useHere();
+  return control && inverter != null ? <Change control={control} inverter={inverter} note={controlNote} title={title} id={id}>{children}</Change> : null;
 }
 
-function Change({ control, inverter, note, title, children }: { control: ControlConfig; inverter: number; note?: string; title: ReactNode; children?: ReactNode }) {
+function Change({ control, inverter, note, title, id, children }: { control: ControlConfig; inverter: number; id: string; note?: string; title: ReactNode; children?: ReactNode }) {
   const [found, setFound] = useState<Changeable | null>(), [user, setUser] = useState<boolean>(), [busy, setBusy] = useState(false);
   const load = () => Promise.all([readChangeable(control, inverter).then(setFound), signedIn(control).then(setUser)])
     .catch(error => { console.error(error); setFound(null); });
@@ -20,7 +22,7 @@ function Change({ control, inverter, note, title, children }: { control: Control
   return <Panel title={title} side={user === false && !off ? <a href={control.signIn + encodeURIComponent(location.href)}>Sign in to change</a> : undefined}>
     {children}
     {off ? <p className="note">{off}</p> : <div className="controls">{found!.settings.map(s =>
-      <Row key={s.name} setting={s} locked={!user || busy} apply={async value => {
+      <Row key={s.name} setting={s} locked={!user || busy} automated={s.name in TARGETS && s.value != null ? () => begin(automate(s.name, s.value!, id, +(found!.settings.find(x => x.name === "back_to_battery_capacity")?.value ?? 30)), id) : undefined} apply={async value => {
         setBusy(true);
         try { await change(control, inverter, s.name, value); }
         catch (error) { if (error instanceof SignedOut) setUser(false); throw error; }
@@ -30,7 +32,7 @@ function Change({ control, inverter, note, title, children }: { control: Control
   </Panel>;
 }
 
-function Row({ setting, locked, apply }: { setting: Setting; locked: boolean; apply(value: string): Promise<void> }) {
+function Row({ setting, locked, automated, apply }: { setting: Setting; locked: boolean; /** Starts an automation of it. */ automated?(): void; apply(value: string): Promise<void> }) {
   const { name, value: now, options, min, max } = setting, label = labelOf(name), id = useId(), hint = hintOf(name);
   /* wanted: what was picked and not yet sent. null: nothing, so the row follows the inverter. */
   const [wanted, setWanted] = useState<string | null>(null), [sure, setSure] = useState(false), [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -44,7 +46,7 @@ function Row({ setting, locked, apply }: { setting: Setting; locked: boolean; ap
     setWanted(null);
   };
   return <div className="control">
-    <div><label htmlFor={id}>{label}</label>{hint && <p className="hint" id={`${id}-hint`}>{hint}</p>}</div>
+    <div><label htmlFor={id}>{label}</label>{hint && <p className="hint" id={`${id}-hint`}>{hint}</p>}{automated && <button className="link" aria-label={`Automate ${label}`} onClick={automated}>Automate</button>}</div>
     {options
       ? <select id={id} aria-describedby={`${id}-hint`} value={value} disabled={locked} onChange={e => pick(e.target.value)}>
         {now == null && <option value="" disabled>{shown(setting, null)}</option>}

@@ -18,6 +18,8 @@ export interface Here {
   system: System;
   /** The meter on the main grid, if there is one. */
   mains?: Site["mains"];
+  /** Every inverter of the site. */
+  all?: System[];
   live: Live | null;
   /** Tell the header that something could not be read. */
   fail(error: unknown): void;

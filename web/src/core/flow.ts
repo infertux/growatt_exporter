@@ -1,6 +1,7 @@
 /* Automations as decisions: a question with a yes and a no, each leading to another question or to
    something to do. This only works out what a flow would do. Nothing here can change an inverter.
-   A flow is plain JSON and names no make of inverter, so another program can run the same one. */
+   A flow is plain JSON and names no make of inverter. The site's server runs the same ones by the same
+   rules, so a change here belongs there too: see README, Automations. */
 import type { IconName } from "../components/icons";
 import { labelOf, shown } from "./control";
 import type { Clock } from "./time";
@@ -19,6 +20,8 @@ export interface Flow {
   scope: string;
   /** Minutes the answer has to stay the same before it counts, so that a kettle does not set it off. */
   wait: number;
+  /** Whether the server runs it. */
+  on?: boolean;
   root: Step;
 }
 export const isCheck = (s: Step): s is Check => "ask" in s;
@@ -123,11 +126,17 @@ function soundStep(s: unknown, ids: Set<string>, depth = 0): s is Step {
 export function readFlows(text: string | null): Flow[] | null {
   try {
     const list = JSON.parse(text ?? "null") as Flow[] | null;
-    return Array.isArray(list) && list.every(f => typeof f?.id === "string" && typeof f.name === "string" && typeof f.scope === "string" && Number.isFinite(f.wait) && soundStep(f.root, new Set())) ? list : null;
+    return Array.isArray(list) && list.every(f => typeof f?.id === "string" && typeof f.name === "string" && typeof f.scope === "string" && Number.isFinite(f.wait) && (f.on === undefined || typeof f.on === "boolean") && soundStep(f.root, new Set())) ? list : null;
   } catch { return null; }
 }
 
-/** To start from. */
+/** A flow for one setting of one inverter, from what it is now. It changes nothing until you say what else it should be. */
+export const automate = (setting: string, now: string, scope: string, charge: number): Flow => ({
+  id: fresh(), name: `${labelOf(setting)}, by battery`, scope, wait: 10, on: false,
+  root: { id: fresh(), ask: "charge", op: "below", value: charge, yes: { id: fresh(), do: "set", setting, to: now }, no: { id: fresh(), do: "set", setting, to: now } },
+});
+
+/** For the demo, to start from. */
 export const EXAMPLES: Flow[] = [
   { id: "low", name: "Look after a low battery", scope: "each", wait: 10, root:
     { id: "a", ask: "charge", op: "below", value: 35,

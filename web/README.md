@@ -105,10 +105,17 @@ The system needs its `inverter` number. An example for our reader over MQTT is [
 ### Automations
 A page of decisions: a question about a reading, with a yes and a no that each lead to another question or to something
 to do. Every inverter is a moving line through them, and the last 24 hours can be played back to see what a flow would
-have done. **It is a trial: nothing is changed and no alert is sent.** The flows are kept in the browser.
+have done.
 
-`src/core/flow.ts` decides, and draws nothing, so that a program next to the inverters can later run the same flows. A
-flow names readings and settings, never a make. When a reading it needs is missing or old, it does nothing.
+With `control` in `config.json` they are real: the service that changes the settings keeps them, runs them day and night,
+and says what they did. Each has to be turned on, and Automate on the settings page makes one from a setting as it is now.
+Without it, as in the demo, they are examples in the browser that change nothing.
+
+`src/core/flow.ts` has the rules, so that the page can show what a flow would do. The service has the same ones, in
+[automations.py](https://github.com/eduuh/homelab/tree/main/cluster/monitoring/solar-settings) in eduuh/homelab: change
+them together. Its `GET {url}` has `automations` with `version`, `flows` and `log`, and `POST {url}/change` takes
+`{"automations": {"version", "flows"}}`. There a flow's `scope` is `"each"` or the inverter's number. A flow names readings
+and settings, never a make. When a reading it needs is missing or old, it does nothing.
 
 ### The main grid
 

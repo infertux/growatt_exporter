@@ -94,7 +94,7 @@ function Shell({ site, system, pages, wanted, go }: { site: Site; system: System
   // On a phone not every tab fits.
   useEffect(() => { document.querySelector("nav [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [page]);
   const View = page.View;
-  return <HereContext value={{ site: site.config, clock: site.clock, system, mains: site.mains, live, fail }}>
+  return <HereContext value={{ site: site.config, clock: site.clock, system, mains: site.mains, all: site.systems, live, fail }}>
     <div className="wrap">
       <Header site={site} system={system} open={x => go(x, page.id)} demo={system.demo} tone={!live && !failed ? "" : failed || stopped ? "old" : "live"}
         status={failed ? "Cannot reach the readings" : !live ? "Loading" : stopped ? "Readings have stopped" : `Live, ${ago(live.latest.age ?? 0)}`}>
