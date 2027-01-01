@@ -3,7 +3,10 @@
 name: Install
 
 on:
+  # Every one: a check that master requires would be waited for forever if it did not run.
   pull_request:
+    branches: ["master"]
+  push:
     branches: ["master"]
     paths:
       - install/**

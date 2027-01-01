@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: awalsh128/cache-apt-pkgs-action@v1
         with:
-          packages: clang libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev mosquitto-clients
+          packages: clang libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev mosquitto mosquitto-clients
       - name: make lint
         run: env CC=clang make lint
       - name: make test-metrics

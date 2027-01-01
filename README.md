@@ -59,7 +59,7 @@ The complete list of sensors can be found in [growatt.h](src/growatt.h).
 #### From source
 
 ```bash
-apt install clang libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev mosquitto-clients
+apt install clang libbsd-dev libconfig-dev libmodbus-dev libmosquitto-dev mosquitto mosquitto-clients
 make
 ```
 
