@@ -123,7 +123,7 @@ Volts and amps can be left out. Publish 0 volts when the grid is out: that is ho
 
 ## Several inverters
 
-Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: their power added up, a card for each, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The menu next to the title opens each one's own pages, with the names you gave them.
+Give each its own entry in `systems`, of any make. There can be any number. The site then opens on All: the house in a sentence, their power added up, a card for each with its power flowing, a chart of them side by side with their sum, and the solar made, power used and so on by day and month, for each and together. The menu next to the title opens each one's own pages, with the names you gave them.
 
 Inverters that publish to one broker as `inverter_1`, `inverter_2` and so on, as our reader does, are told apart by `inverter`. Its batteries and totals go with it:
 
@@ -154,6 +154,12 @@ The `victoria-metrics` source uses functions that plain Prometheus lacks. The we
 ## Deploying
 
 A merge to `master` builds the page and puts the files on the branch `web-dist`. Serve them with any web server, or let Flux pull that branch: it holds a `kustomization.yaml` that makes a ConfigMap, `solar-page`, of them. The web server for that is in [install](../install/README.md#kubernetes).
+
+## Accessibility
+
+- Every chart can be reached with Tab and read with the left and right arrow keys, Home and End. A screen reader hears the lowest, highest and last value first.
+- The flow pictures say their numbers in words. Colour never says something alone: there is always a word or a shape with it.
+- With reduced motion, the dots stand still and the arrows still show the direction.
 
 ## Look
 

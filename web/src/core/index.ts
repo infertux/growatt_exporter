@@ -3,5 +3,6 @@ export * from "./types";
 export * from "./time";
 export * from "./format";
 export { IDLE, type Next } from "./state";
+export { describeHouse } from "./house";
 export type { Site, System } from "./config";
 export { useEvery, useHere, useLoad } from "./system";

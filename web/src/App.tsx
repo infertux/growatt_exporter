@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ago, useEvery } from "./core";
 import type { Site, System } from "./core/config";
-import { readLive } from "./core/live";
+import { readLive, withMain } from "./core/live";
 import { HereContext, type Live } from "./core/system";
 import type { Supply } from "./pages/Mains";
 import { Overview } from "./pages/Overview";
@@ -28,7 +28,7 @@ export function App({ site }: { site: Site }) {
 }
 
 function Header({ site, system, open, demo, status, tone, children }: { site: Site; system: System | null; open(system: System | null): void; demo: boolean; status: string; tone: "" | "old" | "live"; children?: ReactNode }) {
-  return <header>
+  return <><a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the readings</a><header>
     <div className="brand">{site.config.title}
       {site.systems.length > 1 && <select aria-label="Inverter" value={system?.config.id ?? "all"} onChange={e => open(site.systems.find(x => x.config.id === e.target.value) ?? null)}>
         <option value="all">All inverters</option>{site.systems.map(x => <option key={x.config.id} value={x.config.id}>{x.config.name}</option>)}
@@ -36,8 +36,10 @@ function Header({ site, system, open, demo, status, tone, children }: { site: Si
     </div>
     {children}
     {demo && <span className="demo">Demo, not real readings</span>}
-    <div id="fresh" role="status" className={tone}>{status}</div>
-  </header>;
+    <div id="fresh" className={tone}>{status}</div>
+    {/* The seconds above change all the time. Only going quiet, or coming back, is worth reading out. */}
+    <div className="sr" role="status">{tone === "old" ? status : tone ? "Readings are live" : ""}</div>
+  </header></>;
 }
 
 /** What the browser's tab says, for when the page is not in view. */
@@ -64,7 +66,7 @@ function All({ site, go }: { site: Site; go(system: System | null): void }) {
   return <div className="wrap">
     <Header site={site} system={null} open={go} demo={systems.every(s => s.demo)} tone={!lives ? "" : silent ? "old" : "live"}
       status={!lives ? "Loading" : silent ? `${silent} of ${systems.length} not reporting` : `${systems.length} live`} />
-    <main aria-label="All inverters"><Overview site={site} lives={lives} supply={supply} /></main>
+    <main id="main" tabIndex={-1} aria-label="All inverters"><Overview site={site} lives={lives} supply={supply} /></main>
   </div>;
 }
 
@@ -72,20 +74,22 @@ function Shell({ site, system, pages, wanted, go }: { site: Site; system: System
   const [live, setLive] = useState<Live | null>(null), [failed, setFailed] = useState(false);
   const page = pages.find(p => p.id === wanted) ?? pages[0]!;
   const fail = useCallback((error: unknown) => { console.error(error); setFailed(true); }, []);
-  useEvery(15, () => { readLive(system).then(l => { setFailed(false); setLive(l); }, fail); }, []);
+  useEvery(15, () => {
+    Promise.all([readLive(system), site.mains && readLive(site.mains.all).catch(error => { console.error(error); return null; })]).then(([l, main]) => { setFailed(false); setLive(withMain(l, main)); }, fail);
+  }, []);
 
-  const s = live?.state, stopped = live?.latest.stopped;
-  useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : `${s.charge}%`}${s.gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
-    failed || !!live && (stopped || !s?.gridUp));
+  const s = live?.state, stopped = live?.latest.stopped, gridUp = !!s?.gridUp || !!live?.noInput;
+  useTab(site.config.title, !live ? "" : !s ? "No readings" : stopped ? "Stopped" : `${s.charge == null ? "" : `${s.charge}%`}${gridUp ? "" : `${s.charge == null ? "G" : ", g"}rid out`}`,
+    failed || !!live && (stopped || !gridUp));
 
   const View = page.View;
   return <HereContext value={{ site: site.config, clock: site.clock, system, live, fail }}>
     <div className="wrap">
       <Header site={site} system={system} open={x => go(x, page.id)} demo={system.demo} tone={!live && !failed ? "" : failed || stopped ? "old" : "live"}
         status={failed ? "Cannot reach the readings" : !live ? "Loading" : stopped ? "Readings have stopped" : `Live, ${ago(live.latest.age ?? 0)}`}>
-        <nav role="tablist" aria-label="Pages">{pages.map(p => <button key={p.id} role="tab" aria-selected={p === page} onClick={() => go(system, p.id)}>{p.title}</button>)}</nav>
+        <nav aria-label="Pages">{pages.map(p => <button key={p.id} aria-current={p === page ? "page" : undefined} onClick={() => go(system, p.id)}>{p.title}</button>)}</nav>
       </Header>
-      <main role="tabpanel" aria-label={page.title}><View /></main>
+      <main id="main" tabIndex={-1} aria-label={`${system.config.name}, ${page.title}`}><View /></main>
     </div>
   </HereContext>;
 }

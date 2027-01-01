@@ -15,7 +15,7 @@ export function Now() {
     <p id="why">{live?.why}</p>
     <BatteryBar />
     <div className="grid now">
-      <section className="panel flowing"><Flow state={live?.state ?? null} />{grid && <GridMonth />}</section>
+      <section className="panel flowing"><Flow state={live?.state ?? null} noInput={live?.noInput} />{grid && <GridMonth />}</section>
       <LastDay />
     </div>
     <Today />

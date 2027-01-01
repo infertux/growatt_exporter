@@ -16,7 +16,7 @@ export function BarChart({ rows, bars, height, format, legend, sum }: { rows: Ro
   const total = (r: Row, n = keys.length) => keys.slice(0, n).reduce((a, k) => a + (r.values[k[0]] ?? 0), 0), across = sum ? 1 : keys.length;
   const hi = Math.max(.2, ...shown.flatMap(r => sum ? total(r) : keys.map(k => r.values[k[0]] ?? 0))) * 1.05, y = scaleY(height, 0, hi), band = (width - LEFT - RIGHT) / shown.length;
   const each = Math.min(16, Math.max(3, (band * .76 - (across - 1) * 2) / across)), group = across * each + (across - 1) * 2, nth = Math.ceil(62 / band);
-  return <Plot box={box} width={width} height={height} lo={0} hi={hi} count={5} axis={v => v} tipAt={px => {
+  return <Plot label={`${keys.map(k => k[1]).join(", ")}, from ${shown[0]!.long} to ${shown.at(-1)!.long}.`} box={box} width={width} height={height} lo={0} hi={hi} count={5} axis={v => v} tipAt={px => {
     const i = Math.floor((px - LEFT) / band), r = shown[i];
     return r ? { x: LEFT + (i + .5) * band, head: r.long, rows: [...sum && keys.length > 1 && keys.length === bars.length ? [[sum, "ink", keys.some(k => r.values[k[0]] != null) ? format(total(r)) : "no readings"] as [string, Colour, string]] : [], ...keys.map(([k, name, colour]): [string, Colour, string] => [name, colour, r.values[k] == null ? "no readings" : format(r.values[k])])] } : null;
   }}>

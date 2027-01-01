@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from "react";
+import { useLayoutEffect, useState, type Dispatch, type KeyboardEvent, type PointerEvent, type ReactNode, type SetStateAction } from "react";
 import { DAY, DM, HM, type Clock, type Colour } from "../core";
 import { css } from "./ui";
 
@@ -33,14 +33,26 @@ export function timeTicks(clock: Clock, t0: number, t1: number, width: number): 
 export interface Tip { x: number; head: string; rows: [name: string, colour: Colour, value: string][] }
 
 /** The box around a chart: its lines across with their labels, and what is under the pointer. */
-export function Plot({ box, width, height, lo, hi, count, axis, under, children, tipAt }: {
+export function Plot({ box, width, height, lo, hi, count, axis, under, children, tipAt, label }: {
+  /** What a screen reader says of it. */
+  label: string;
   box: Box; width: number; height: number; lo: number; hi: number; count: number; axis(v: number): ReactNode;
   under?: ReactNode; children: ReactNode; tipAt(x: number): Tip | null;
 }) {
   const [at, setAt] = useState<number | null>(null), y = scaleY(height, lo, hi);
-  const tip = at == null ? null : tipAt(at), move = (e: PointerEvent) => setAt(e.clientX - e.currentTarget.getBoundingClientRect().left);
-  return <div className="chart" ref={box} style={{ height }} onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
-    {width > 0 && <svg height={height} viewBox={`0 0 ${width} ${height}`}>
+  const [keys, setKeys] = useState(false);   // the values are read out only when it is moved by keyboard
+  const tip = at == null ? null : tipAt(at), move = (e: PointerEvent) => { setKeys(false); setAt(e.clientX - e.currentTarget.getBoundingClientRect().left); };
+  const press = (e: KeyboardEvent) => {
+    const end = width - RIGHT - 1, by = (end - LEFT) / 48, from = at ?? end;
+    const to = ({ ArrowLeft: at == null ? end : from - by, ArrowRight: from + by, Home: LEFT + 1, End: end } as Record<string, number>)[e.key];
+    if (e.key === "Escape") setAt(null);
+    if (to == null) return;
+    e.preventDefault(); setKeys(true); setAt(Math.min(end, Math.max(LEFT + 1, to)));
+  };
+  return <div className="chart" ref={box} style={{ height }} tabIndex={0} role="group" aria-roledescription="chart" aria-label={`${label} Use the left and right arrow keys to read values.`}
+    onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)} onKeyDown={press} onBlur={() => setAt(null)}>
+    <div className="sr" role="status">{keys && tip && `${tip.head}: ${tip.rows.map(r => `${r[0]} ${r[2]}`).join(", ")}`}</div>
+    {width > 0 && <svg aria-hidden="true" height={height} viewBox={`0 0 ${width} ${height}`}>
       {under}
       {ticks(lo, hi, count).map(v => <g key={v}>
         <line x1={LEFT} x2={width - RIGHT} y1={y(v)} y2={y(v)} stroke={css(v === 0 ? "axis" : "line")} />
@@ -49,7 +61,7 @@ export function Plot({ box, width, height, lo, hi, count, axis, under, children,
       {children}
       {tip && <line x1={tip.x} x2={tip.x} y1={TOP} y2={height - BOTTOM} stroke={css("axis")} />}
     </svg>}
-    {tip && <div className="tip" style={tip.x > width / 2 ? { right: width - tip.x + 12 } : { left: tip.x + 12 }}>
+    {tip && <div className="tip" aria-hidden="true" style={tip.x > width / 2 ? { right: width - tip.x + 12 } : { left: tip.x + 12 }}>
       <span style={{ color: css("ink-2") }}>{tip.head}</span>
       {tip.rows.map(([name, colour, value]) => <div key={name}><span><i style={{ background: css(colour) }} />{name}</span><b>{value}</b></div>)}
     </div>}
