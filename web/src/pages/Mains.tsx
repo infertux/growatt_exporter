@@ -65,8 +65,8 @@ export function Mains({ all, part, supply }: { all: System; part: System | null;
       {tile("From the grid today", energy(today?.all), cost(today?.all), "money")}
       {tile("This month", energy(month?.all), cost(month?.all), "calendar")}
     </dl>
-    {supply && !s && <p className="note">{supply.all ? "The meter has stopped reporting, so the power now is not known." : "The meter's readings cannot be reached."} {all.config.stoppedHint}</p>}
-    {supply && s && part && !p && <p className="note">{partName} cannot be worked out right now: not every reading it needs is there.</p>}
+    {supply && !s && <p className="note">{supply.all ? "The meter has stopped reporting." : "The meter's readings cannot be reached."} {all.config.stoppedHint}</p>}
+    {supply && s && part && !p && <p className="note">{partName}: a reading is missing.</p>}
 
     <div className={part ? "grid supply" : ""}>{part && <MainsFlow all={s ?? null} part={p?.load ?? null} partName={partName} colour={PART} />}<div>
     <div className="top" style={{ marginTop: part ? 0 : 20 }}><h3>Last 24 hours</h3><Legend name="mains" entries={[...meters.map((m, i): LegendEntry => [m.config.name, i ? PART : "grid"]), ["Grid out", "bad", "band"]]} /></div>
@@ -79,6 +79,6 @@ export function Mains({ all, part, supply }: { all: System; part: System | null;
       <thead><tr><th>{by === "Days" ? "Day" : "Month"}</th><th>kWh</th>{part && <th>{partName}</th>}{site.tariff && <th>Cost</th>}</tr></thead>
       <tbody>{rows.toReversed().map(r => <tr key={r.at}><td>{r.long}</td><td>{kwh(r.all)}</td>{part && <td>{kwh(r.part)}</td>}{site.tariff && <td>{cost(r.all) || "–"}</td>}</tr>)}</tbody>
     </table></div>}
-    <p className="note">{site.tariff && `Cost is at ${site.tariff.symbol} ${site.tariff.perKwh} a unit. `}Counted since {clock.format(all.since, { ...DM, year: "numeric" })}.</p>
+    <p className="note">{site.tariff && `${site.tariff.symbol} ${site.tariff.perKwh} a unit. `}Since {clock.format(all.since, { ...DM, year: "numeric" })}.</p>
   </Panel>;
 }

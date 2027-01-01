@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ADDED, DM, ENERGIES, IDLE, W, ago, describeHouse, hours, kW, kwh, now, percent, reports, watts, useHere, useLoad, type Colour, type Energies, type Energy, type Reading, type Site, type System } from "../core";
+import { ADDED, DM, ENERGIES, IDLE, W, describeHouse, hours, kW, kwh, now, percent, reports, watts, useHere, useLoad, type Colour, type Energies, type Energy, type Reading, type Site, type System } from "../core";
 import { withMain } from "../core/live";
 import { HereContext, type Live } from "../core/system";
 import { BarChart, type Row } from "../components/BarChart";
@@ -29,14 +29,13 @@ const plus = (values: (number | null | undefined)[]) => { const known = values.f
 export function Overview({ site, lives, supply }: { site: Site; lives: (Live | null)[] | null; supply: Supply | null }) {
   // The charts need the clock from here; none of it is about the first inverter.
   const here = { site: site.config, clock: site.clock, live: null, fail: console.error };
-  const main = report(supply?.all), part = report(supply?.part), parts = lives?.flatMap((l, i) => { const state = report(l); return state ? [{ name: site.systems[i]!.config.name, state, next: l!.next }] : []; });
-  const house = parts && describeHouse(parts, main, part && site.mains?.part ? { name: site.mains.part.config.name, watts: part.load } : null);
+  const main = report(supply?.all), states = lives?.map(report), parts = states?.filter(s => s != null);
+  const house = parts && describeHouse(parts, main);
   return <HereContext value={{ ...here, system: site.systems[0]! }}>
-    <h1>{house ? house.headline : "Loading"}</h1>
-    <p className="says">{house?.says}</p>
+    <h1>{house || "Loading"}</h1>
     <div className="stack">
       <Together systems={site.systems} lives={lives} />
-      <div className="grid cards">{site.systems.map((s, i) => <HereContext key={s.config.id} value={{ ...here, system: s }}><Card live={lives?.[i] && withMain(lives[i], supply?.all)} loading={!lives} others={parts?.filter(p => p.state.load > IDLE && p.name !== s.config.name).map(p => p.name) ?? []} /></HereContext>)}</div>
+      <div className="grid cards">{site.systems.map((s, i) => <HereContext key={s.config.id} value={{ ...here, system: s }}><Card live={lives?.[i] && withMain(lives[i], supply?.all)} loading={!lives} others={states?.some((x, k) => k !== i && x != null && x.load > IDLE) ?? false} /></HereContext>)}</div>
       {site.mains && <Mains {...site.mains} supply={supply} />}
       <SideBySide systems={site.systems} />
       <Energy systems={site.systems} />
@@ -58,7 +57,7 @@ function Together({ systems, lives }: { systems: System[]; lives: (Live | null)[
     <dl className="today">
       {NOW.filter(n => systems.some(s => s.driver.metrics[n.id])).map(n => {
         const energy = plus(today?.map((e: Energies | null) => e?.[n.energy]) ?? []);
-        return tile(n.name, n.colour, of(n.id, n.of), energy == null ? "" : `${kwh(energy)} kWh ${n.energy === "grid" && site.mains ? "to the inverters today" : n.say}`);
+        return tile(n.name, n.colour, of(n.id, n.of), energy == null ? "" : `${kwh(energy)} kWh ${n.energy === "grid" && site.mains ? "to inverters today" : n.say}`);
       })}
       {systems.some(s => s.driver.metrics.batteryPower) && tile("Batteries", "battery", battery == null ? null : Math.abs(battery), battery == null ? "" : battery > IDLE ? "Charging" : battery < -IDLE ? "In use" : "Resting")}
     </dl>
@@ -66,19 +65,18 @@ function Together({ systems, lives }: { systems: System[]; lives: (Live | null)[
   </Panel>;
 }
 
-/** One inverter: its animation, its battery and what happens next. `others`: the inverters that carry load. */
-function Card({ live, loading, others }: { live: Live | null | undefined; loading: boolean; others: string[] }) {
-  const { system: { config, driver } } = useHere(), s = live?.state, ok = !!report(live), next = live?.next;
+/** One inverter: its animation, its battery and what happens next. `others`: whether another one carries load. */
+function Card({ live, loading, others }: { live: Live | null | undefined; loading: boolean; others: boolean }) {
+  const { system: { config } } = useHere(), s = live?.state, ok = !!report(live), next = live?.next;
   // An idle inverter is a fault in a house with one. Here another may just be doing the work.
-  const standby = ok && !!live?.idle && others.length > 0;
-  const why = standby ? `On standby${s?.outputVolts ? `, with its output on at ${Math.round(s.outputVolts)} V` : ""}: ${others.join(" and ")} ${others.length > 1 ? "carry" : "carries"} the house.` : live?.why;
-  return <Panel className={ok || loading ? "" : "failed"} title={<a href={`#${config.id}`}>{config.name}</a>} side={<span className="unit">{driver.name}</span>}>
-    <p className="note" style={{ margin: 0 }}>{loading ? "Loading" : !live ? "Its readings cannot be reached." : !s || !ok ? `${live.headline}. ${live.why}` : `${standby ? "On standby" : live.headline}. ${ago(live.latest.age ?? 0)}.`}</p>
+  const standby = ok && !!live?.idle && others;
+  return <Panel className={ok || loading ? "" : "failed"} title={<a href={`#${config.id}`}>{config.name}</a>}>
+    <p className="note" style={{ margin: 0 }}>{loading ? "Loading" : !live ? "Its readings cannot be reached." : !s || !ok ? `${live.headline}. ${live.why}` : standby ? "On standby" : live.headline}</p>
     {(loading || ok) && <Flow state={s ?? null} noInput={live?.noInput} />}
     {ok && s && <>
       <ChargeBar live={live!} />
       {next && <p className="next">{next.what} in about <b>{hours(next.hours)}</b>{next.to < 100 && `, at ${next.to}%`}</p>}
-      {why && <p className="note">{why}</p>}
+      {!standby && live?.why && <p className="note">{live.why}</p>}
     </>}
   </Panel>;
 }
@@ -135,6 +133,5 @@ function Energy({ systems }: { systems: System[] }) {
       <tbody>{shown.map(x => <tr key={x.s.config.id}><td>{x.s.config.name}</td>{spans.map(([name, v]) => <td key={name}>{kwh(v[x.i])}</td>)}</tr>)}
         <tr className="sum"><td>{ALL}</td>{spans.map(([name, v]) => <td key={name}>{kwh(plus(v))}</td>)}</tr></tbody>
     </table></div>}
-    <p className="note">Days without usable readings are left out.</p>
   </Panel>;
 }

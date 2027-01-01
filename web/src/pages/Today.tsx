@@ -52,7 +52,7 @@ export function Today() {
     return <div key={key} style={tint(colour)}>
       <dt>{name}</dt><dd>{say(a)} <small>{pct && a == null ? "" : unit}</small></dd>
       {/* Yesterday is given up to this time of day first: against a whole day, today looks poor until evening. */}
-      <p title={`Yesterday: ${say(b)} ${unit} by now, ${say(whole)} ${unit} by midnight`}>{change != null && <><Chip colour={tone}>{change > 0 ? "▲" : change < 0 ? "▼" : "="} {change ? `${Math.abs(change)}${pct ? " points" : ""}` : "level"}</Chip>on yesterday by now</>}</p>
+      <p title={`Yesterday: ${say(b)} ${unit} by now, ${say(whole)} ${unit} by midnight`}>{change != null && <><Chip colour={tone}>{change > 0 ? "▲" : change < 0 ? "▼" : "="} {change ? `${Math.abs(change)}${pct ? " points" : ""}` : "level"}</Chip></>}</p>
       <LineChart series={[{ name: "Today", colour, points: mine }, { name: "Yesterday", colour: "ink-2", points: theirs, dashed: true }]} t0={start} t1={clock.addDays(start, 1)} step={STEP} height={130}
         lo={0} hi={pct ? 100 : undefined} area="Today" legend="today" format={v => pct ? `${Math.round(v)}%` : `${v.toFixed(1)} kWh`} axis={v => pct ? `${v}%` : v} />
     </div>;
@@ -68,7 +68,7 @@ export function Today() {
     <section className="panel clip"><dl className="today">{got && <>
       {site.tariff && knowsFree(driver) && (() => {
         const { symbol, perKwh } = site.tariff, money = (e: Energies) => { const f = free(e); return f == null ? "–" : Math.round(f * perKwh).toLocaleString(site.locale ?? "en-GB"); };
-        return <Cell name="Saved today" value={<><small>{symbol}</small> {money(got.today)}</>}>{symbol} {money(got.month)} this month, at {symbol} {perKwh} a unit</Cell>;
+        return <Cell name="Saved today" value={<><small>{symbol}</small> {money(got.today)}</>}>{symbol} {money(got.month)} this month</Cell>;
       })()}
       <Highest name="Highest load today" peak={got.load} />{driver.metrics.solarPower && <Highest name="Most solar today" peak={got.sun} />}
       {got.coming != null && got.today.solar != null && <Cell name="Solar still to come today" value={kwh(got.coming)} unit="kWh">

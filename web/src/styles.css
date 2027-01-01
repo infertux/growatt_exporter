@@ -43,6 +43,7 @@ nav button[aria-current] { color: var(--ink); background: none; font-weight: 500
 @media (prefers-reduced-motion: reduce) { #fresh.live::before { animation: none; } }
 #fresh.old { color: var(--bad); font-weight: 600; }
 h1 { font-size: clamp(25px, 4vw, 36px); line-height: 1.15; font-family: var(--display); letter-spacing: -.02em; font-weight: 700; margin: 30px 0 6px; text-wrap: balance; }
+h1 + .stack, h1 + .settings { margin-top: 20px; }
 #why { color: var(--ink-2); font-size: 17px; margin: 0 0 26px; max-width: 62ch; }
 #why:empty { display: none; }
 #headline.sr + #why { margin: 20px 0 0; padding: 11px 16px; max-width: none; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--bad); border-radius: 8px; font-size: 15px; }
