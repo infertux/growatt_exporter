@@ -2,6 +2,7 @@ import { describe as group, expect, it } from "vitest";
 import { makeSite } from "../src/core/config";
 import { plain, shown, usable, warning } from "../src/core/control";
 import { fill, holes } from "../src/core/format";
+import { describeHouse } from "../src/core/house";
 import { describe, levelsOf, toState } from "../src/core/state";
 import { DAY, makeClock, nights } from "../src/core/time";
 import type { Readings, SiteConfig } from "../src/core/types";
@@ -147,6 +148,26 @@ group("config", () => {
     expect(() => two({}, {})).toThrow('reads the same series as "s0"');
     expect(two({ match: { site: "" } }, { match: { site: "b" } }).systems).toHaveLength(2);
   });
+});
+
+group("the house in words", () => {
+  const one = (name: string, r: Readings, next: { hours: number; to: number; what: string } | null = null) => ({ name, state: toState({ loadPower: 0, ...r }, null, 50), next });
+  const grid = (loadPower: number, gridVolts = 230) => toState({ loadPower, gridVolts }, null, 50);
+  const srne = one("SRNE", { loadPower: 300, batteryPower: -310, charge: 80, gridVolts: 0 }, { hours: 9, to: 12, what: "Power goes off" });
+  it("says who carries it and how long that lasts", () => {
+    expect(describeHouse([one("Growatt", { gridVolts: 236, charge: 29 }), srne], grid(0), null)).toEqual({ headline: "The house is running on battery", says: "SRNE carries 300 W. SRNE's battery is at 80%, and its power goes off in about 9 hours. The main grid is on." });
+  });
+  it("counts what goes past the inverters", () => {
+    const d = describeHouse([srne], grid(6000), { name: "Cookers and showers", watts: 6000 });
+    expect(d.headline).toBe("The house is running on battery and grid");
+    expect(d.says).toContain("Cookers and showers: 6.00 kW, straight from the grid.");
+  });
+  it("does not take one inverter without grid for an outage", () => {
+    expect(describeHouse([one("Growatt", { gridVolts: 236 }), srne], null, null).says).not.toContain("grid is out");
+    expect(describeHouse([srne], null, null).says).toContain("The grid is out.");
+    expect(describeHouse([srne], grid(0, 0), null).says).toContain("The main grid is out.");
+  });
+  it("does without any inverter", () => expect(describeHouse([], grid(0), null)).toEqual({ headline: "No inverter is reporting", says: "The main grid is on." }));
 });
 
 group("the main grid meter", () => {

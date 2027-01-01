@@ -40,7 +40,7 @@ export function Batteries() {
   return <div className="stack" style={{ marginTop: 20 }}>
     <div className="grid two">{packs.map((p, i) => <OnePack key={p.id} pack={p} colour={colourOf(i)} />)}</div>
     <Panel title="Batteries together, against the inverter">
-      <div className="scroll"><table><thead><tr><th>Last 5 minutes</th><th>Batteries</th><th>Inverter</th><th>Apart</th></tr></thead>
+      <div className="scroll" role="region" tabIndex={0} aria-label="Batteries against the inverter"><table><thead><tr><th>Last 5 minutes</th><th>Batteries</th><th>Inverter</th><th>Apart</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.name}><td>{r.name}</td><td>{show(r.mine, r)}</td><td>{show(r.theirs, r)}</td><td>{r.off != null && <Chip colour={r.off ? "bad" : "good"}>{r.off ? "✕" : "✓"}</Chip>}{show(r.gap, r)}</td></tr>)}</tbody></table></div>
       <p className="note">{sides && verdict}</p>
     </Panel>
