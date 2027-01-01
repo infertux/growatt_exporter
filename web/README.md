@@ -102,6 +102,14 @@ With `control`, each inverter gets a Settings page, and All gets one with every 
 
 The system needs its `inverter` number. An example for our reader over MQTT is [solar_settings.py](https://github.com/eduuh/homelab/tree/main/cluster/monitoring/solar-settings) in eduuh/homelab.
 
+### Automations
+A page of decisions: a question about a reading, with a yes and a no that each lead to another question or to something
+to do. Every inverter is a moving line through them, and the last 24 hours can be played back to see what a flow would
+have done. **It is a trial: nothing is changed and no alert is sent.** The flows are kept in the browser.
+
+`src/core/flow.ts` decides, and draws nothing, so that a program next to the inverters can later run the same flows. A
+flow names readings and settings, never a make. When a reading it needs is missing or old, it does nothing.
+
 ### The main grid
 
 An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.

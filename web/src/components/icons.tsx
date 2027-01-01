@@ -12,6 +12,10 @@ export const ICONS = {
   plug: <path d="M-4-12v6M4-12v6M-8-6H8V0a8 8 0 0 1-16 0ZM0 8v6" />,
   money: <><circle r="12" /><path d="M0-7V7M4-4C2-6-4-6-4-3S4 0 4 3-2 6-4 4" /></>,
   calendar: <path d="M-11-8H11V12H-11ZM-11-2H11M-5-12v6M5-12v6" />,
+  clock: <><circle r="12" /><path d="M0-7V0L5 4" /></>,
+  bell: <path d="M-9 7C-6 4-7-1-7-4a7 7 0 0 1 14 0C7-1 6 4 9 7ZM-3 11a3 3 0 0 0 6 0" />,
+  tune: <path d="M-12-6H1M9-6H12M-12 6H-9M-1 6H12M5-10v8M-5 2v8" />,
+  pause: <><circle r="12" /><path d="M-5 0H5" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof ICONS;
 

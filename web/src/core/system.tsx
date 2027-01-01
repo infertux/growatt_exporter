@@ -16,6 +16,8 @@ export interface Here {
   site: SiteConfig;
   clock: Clock;
   system: System;
+  /** The meter on the main grid, if there is one. */
+  mains?: Site["mains"];
   live: Live | null;
   /** Tell the header that something could not be read. */
   fail(error: unknown): void;
