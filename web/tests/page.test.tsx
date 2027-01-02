@@ -228,3 +228,74 @@ it("says what solar to expect, and nothing of it when there are too few readings
   expect(text()).toContain("Most solar today");
   expect(text()).not.toMatch(/Solar today and tomorrow|expected tomorrow/);
 });
+
+const demo = demoConfig as unknown as SiteConfig, tariff = { symbol: "KSh", perKwh: 28 };
+const table = () => [...host.querySelectorAll('[aria-label="Totals table"] tr')].map(r => [...r.children].map(c => c.textContent));
+const column = (name: string) => { const [head, ...rows] = table(), i = head!.indexOf(name); return i < 0 ? undefined : rows.map(r => r[i]); };
+/** Presses Download CSV. The file's name, and its rows by heading. */
+async function file() {
+  let blob: Blob | undefined, name = "";
+  vi.spyOn(URL, "createObjectURL").mockImplementation(b => { blob = b as Blob; return "blob:x"; });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { name = this.download; });
+  await press("Download CSV");
+  const [head, ...rows] = (await blob!.text()).replace(/^\uFEFF/, "").trimEnd().split("\r\n").map(l => l.split(","));
+  return { name, head: head!, rows: rows.map(r => Object.fromEntries(head!.map((h, i) => [h, r[i]]))) };
+}
+
+/** Whole days in a store: what each day's end says, for the days since 20 December. The last one is stuck. */
+function history(grid: (day: number) => number | null) {
+  const first = Date.UTC(2026, 11, 20, 21) / 1000, days = Array.from({ length: 13 }, (_, i) => first + i * 86400);
+  const line = (r: string, v: (day: number) => number | null) => ({ metric: { r }, values: days.flatMap((t, i) => v(i) == null ? [] : [[t, String(v(i))]]) });
+  vi.stubGlobal("fetch", (input: string) => {
+    const url = new URL(input, "http://x/"), query = url.searchParams.get("query") ?? "";
+    if (!url.pathname.endsWith("query_range")) return answer(query);
+    return reply({ data: { result: query.includes('"used")') ? [line("used", () => 10), line("grid", grid)] : query.startsWith("count_over_time") ? [line("", i => i === 12 ? 5 : 0)] : [] } });
+  });
+}
+
+it("says the same saved this month on Totals as on Now", async () => {
+  vi.setSystemTime(Date.UTC(2027, 0, 20, 12));
+  await show("#house", demo);
+  const [, today, month] = text().match(/Saved todayKSh ([\d,]+)\s*KSh ([\d,]+) this month/)!;
+  await show("#house/totals", demo);
+  expect(column("Saved")![0]).toBe(`KSh ${today}`);
+  await press("Months");
+  expect(column("Saved")![0]).toBe(`KSh ${month}`);
+  expect(text()).toContain("Saved is at today's price, KSh 28 a unit.");
+});
+
+it("counts no saving for days without usable readings, or without the grid's", async () => {
+  history(day => day === 3 ? null : 4);
+  await show("#house/totals", config({ tariff }));
+  const days = column("Saved")!;   // newest first: today, the stuck day, then the whole ones
+  expect(days.slice(0, 3)).toEqual(["KSh 112", "–", "KSh 168"]);
+  expect(days.filter(d => d === "–")).toHaveLength(2);
+  await press("Months");
+  expect(column("Saved")).toEqual(["KSh 112", `KSh ${(11 * 6 * 28).toLocaleString("en-GB")}`]);
+  expect(column("Without grid")).toEqual(["67%", "60%"]);
+  const { rows, name } = await file();
+  expect(name).toBe("house-months-2027-01-02.csv");
+  expect(rows.map(r => [r.Month, r["Used (kWh)"], r["Saved at today's price (KSh)"]])).toEqual([["2026-12", "120", "1848"], ["2027-01", "6", "112"]]);
+  await press("Days");
+  const stuck = (await file()).rows.find(r => r.Day === "2027-01-01")!;
+  expect(Object.values(stuck).filter(Boolean)).toEqual(["2027-01-01", "House"]);
+});
+
+it("has no savings without a tariff", async () => {
+  await show("#house/totals");
+  expect(column("Without grid")).toBeDefined();
+  expect(column("Saved")).toBeUndefined();
+  expect(text()).not.toContain("today's price");
+  expect((await file()).head.join()).not.toContain("Saved");
+});
+
+it("downloads the demo's totals, with a name that is no formula", async () => {
+  await show("#house/totals", { ...demo, systems: demo.systems.map(s => ({ ...s, name: `=${s.name}` })) });
+  const { head, rows, name } = await file();
+  expect(name).toBe("house-days-2027-01-02.csv");
+  expect(head).toEqual(["Day", "Inverter", "Used (kWh)", "Solar made (kWh)", "From grid (kWh)", "Without grid (%)", "Saved at today's price (KSh)", "Into battery (kWh)", "From battery (kWh)", "Battery full (time)", "Highest load (W)"]);
+  expect(rows).toHaveLength(table().length - 1);
+  expect(rows.at(-1)).toMatchObject({ Day: "2027-01-02", Inverter: "'=House" });
+  for (const r of rows) for (const [h, v] of Object.entries(r)) if (/\((kWh|%|KSh|W)\)/.test(h)) expect(v).toMatch(/^\d+(\.\d{1,3})?$/);
+});
