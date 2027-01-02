@@ -6,6 +6,7 @@ The service behind the page's [settings](../web/README.md#changing-settings) and
 - `automations.py` runs the automations made on the page, day and night.
 - `predict.py` works out the solar still to come, for automations that ask for it.
 - `tokens.py` counts down the units on a prepaid grid meter, and warns before they run out.
+- `silence.py` sends an alert when an inverter stops reporting.
 - `automations.json` is what it starts with while nothing has been saved yet. It is off.
 
 It needs [`inverter_bridge.py`](../reader) with `--control`, publishing to an MQTT broker. That program decides what can be changed, and to what.
@@ -18,7 +19,7 @@ Python 3.13, with nothing to install: `python3 -I solar_settings.py`. It listens
 |---|---|
 | `MQTT_ADDRESS`, `MQTT_USERNAME`, `MQTT_PASSWORD` | the broker, on port 1883 |
 | `ORIGIN` | the page's address, such as `https://solar.example`. Changes from any other are refused |
-| `AUTOMATIONS` | the file to keep the automations in, such as `/data/automations.json`. Put it where it survives a restart. `tokens.json` is kept next to it |
+| `AUTOMATIONS` | the file to keep the automations in, such as `/data/automations.json`. Put it where it survives a restart. `tokens.json` and `silence.json` are kept next to it |
 | `TZ` | your time zone, for automations that ask for the hour |
 | `PLACE` | optional, `latitude,longitude`, for sunrise and sunset |
 | `HISTORY`, `SITE` | optional, both or neither: [solar still to come](#solar-still-to-come) |
@@ -43,6 +44,18 @@ It works for each system in `config.json` with an `inverter` number and a `victo
 - the inverter itself is silent.
 
 **It does not know the weather.** Tomorrow's figure is a usual day of the last two weeks, and a cloudy day that is coming hardly changes it. Nothing that asks this is on, or even there, until you make it.
+
+## When an inverter stops reporting
+
+An automation does nothing without its readings, so when a reader dies or a cable comes out, the alert for a low battery goes quiet too. The service therefore sends an alert of its own on `sun/alert`, without an automation: "Inverter 2 stopped reporting", after 5 minutes without any reading of that inverter. It is `urgent`. A reader sends every 5 seconds and starts again after a minute without success, so 5 minutes leaves room for that and for a restart of its machine. It is `SILENT` in `silence.py`.
+
+- There is one alert for a silence. Once readings have come for a minute there is a message that they are back, which is not `urgent`. A cable that only lets a reading through now and then is one silence.
+- An inverter is watched from the first reading the service hears, and that is kept in `silence.json`. One that never reported is not missed. One that you take away is told once.
+- After a restart of the service, or while it has lost the broker, silence is not counted. The 5 minutes start again when it is connected.
+
+**It cannot tell you that the service itself or the broker is down.** Then no alert is sent at all, this one and those of automations alike, and the service does not make up for it later. The same goes for whatever passes `sun/alert` on to you, and for a power or network failure that takes them all. Only something outside can notice that: let a monitor on another machine ask the service's `/healthz`, and watch the broker as well, as `/healthz` also answers without it. A broker connection that drops every few minutes keeps it from ever counting to 5.
+
+It also does not notice one reading that is missing while others of the inverter come, such as the battery's charge, nor a silent grid meter, nor an inverter that sends wrong numbers.
 
 ## Prepaid units
 

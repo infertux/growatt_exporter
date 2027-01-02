@@ -8,6 +8,7 @@ configMapGenerator:
       - automations.py
       - predict.py
       - tokens.py
+      - silence.py
       - automations.json
     options:
       disableNameSuffixHash: true
