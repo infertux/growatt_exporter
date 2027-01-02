@@ -3,6 +3,7 @@ export * from "./types";
 export * from "./time";
 export * from "./format";
 export { learnFrom, predict, type Ahead } from "./predict";
+export { hindsight, lookBack, type Hindsight } from "./hindsight";
 export { IDLE, type Next } from "./state";
 export { describeHouse } from "./house";
 export type { Site, System } from "./config";

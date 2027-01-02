@@ -7,6 +7,7 @@ import { chargeOf, fill, holes } from "../src/core/format";
 import { describeHouse } from "../src/core/house";
 import { describe, levelsOf, toState } from "../src/core/state";
 import { DAY, makeClock, nights } from "../src/core/time";
+import { hindsight, lookBack } from "../src/core/hindsight";
 import { learnFrom, predict } from "../src/core/predict";
 import type { Point, Readings, SiteConfig } from "../src/core/types";
 import { drivers } from "../src/drivers";
@@ -15,7 +16,7 @@ import { growattSpf } from "../src/drivers/growatt-spf";
 import { meter } from "../src/drivers/meter";
 import { byMonth } from "../src/pages/Mains";
 import { pages } from "../src/pages";
-import { added, lineOf, solarAhead } from "../src/pages/power";
+import { added, lineOf, solarAhead, solarBefore } from "../src/pages/power";
 import { daily, queries } from "../src/sources/victoria-metrics";
 import demoConfig from "../public/config.json";
 
@@ -269,6 +270,65 @@ group("predicting solar", () => {
     expect(a!.days).toBe(14);
     expect(a!.tomorrow).toBeGreaterThanOrEqual(a!.range[0]);
     expect(a!.tomorrow).toBeLessThanOrEqual(a!.range[1]);
+  });
+});
+
+group("how good the prediction was", () => {
+  const clock = makeClock("Africa/Nairobi"), today = clock.parse("2026-07-20"), noon = today + DAY / 2, ago = (n: number) => clock.addDays(today, -n), old = ago(60);
+  /** 12 kWh a day, times `k` of how many days ago it was. */
+  const past = (n: number, k: (ago: number) => number = () => 1) => Array.from({ length: n }, (_, i) => n - i).flatMap(a => Array.from({ length: 96 }, (_, i): Point => [ago(a) + (i + 1) * 900, i >= 24 && i < 72 ? 1000 * k(a) : 0]));
+  const uneven = (a: number) => .5 + a * 7 % 10 / 10;
+  it("sets what was expected beside what was made, and says how far off that was", () => {
+    const h = hindsight(past(29, a => a === 1 ? .5 : a === 2 ? 1.5 : 1), noon, clock, old)!;
+    expect(h.days).toHaveLength(14);
+    expect(h.days[0]!.day).toBe(ago(14));
+    expect(h.days.at(-1)).toMatchObject({ day: ago(1), made: 6, expected: 12 });   // nobody knew of the day before yet
+    expect(h.days.at(-2)).toMatchObject({ made: 18, expected: 12 });
+    expect(h.off).toBeCloseTo(12 / 14);   // too much and too little do not make up for each other
+  });
+  it("expects what the page said that evening", () => {
+    const made = past(29, uneven);
+    for (const { day, expected } of hindsight(made, noon, clock, old)!.days) {
+      const evening = day - 3 * 3600, { t0, t1 } = learnFrom(evening, clock, old)!;
+      expect(expected).toBe(predict(made.filter(([at]) => at >= t0 && at <= t1), evening, clock)!.tomorrow);
+    }
+  });
+  it("knows nothing of the day itself or what came after", () => {
+    const before = hindsight(past(29, uneven), noon, clock, old)!.days;
+    for (const [i, { day, expected }] of before.entries()) {
+      const after = hindsight(past(29, uneven).map(([at, w]): Point => [at, at > day ? w * 3 + 50 : w]), noon, clock, old)!.days[i]!;
+      expect(after.expected).toBe(expected);
+      expect(after.made).toBeGreaterThan(before[i]!.made);
+    }
+  });
+  it("leaves out days with holes or a wrong clock, and does not learn from them", () => {
+    const made = past(29, a => a === 5 || a === 8 ? 9 : 1).filter(([at]) => at <= ago(5) + DAY / 3 || at > ago(5) + DAY / 2);
+    const h = hindsight(made, noon, clock, old, d => d === ago(8))!;
+    expect(h.days.map(d => d.day)).toEqual([14, 13, 12, 11, 10, 9, 7, 6, 4, 3, 2, 1].map(ago));
+    expect(h.off).toBeCloseTo(0);
+  });
+  it("says nothing until three days can be judged", () => {
+    expect(lookBack(noon, clock, ago(6))).toBeNull();
+    expect(lookBack(noon, clock, ago(7))).toEqual({ t0: ago(7) + 900, t1: today, step: 900 });
+    expect(hindsight(past(7), noon, clock, ago(7))!.days).toHaveLength(3);
+    expect(hindsight(past(6), noon, clock, ago(6))).toBeNull();
+    expect(lookBack(noon, clock, old)!.t0).toBe(ago(29) + 900);
+  });
+  it("keeps to whole days when the clock changes", () => {
+    const berlin = makeClock("Europe/Berlin"), t = berlin.parse("2026-04-02") + 900, span = lookBack(t, berlin, 0)!, made: Point[] = [];
+    for (let at = span.t0; at <= span.t1; at += 900) made.push([at, 100]);
+    const h = hindsight(made, t, berlin, 0)!;
+    expect(h.days.map(d => +d.made.toFixed(1))).toEqual(h.days.map(d => d.day === berlin.parse("2026-03-29") ? 2.3 : 2.4));
+    expect(h.days).toHaveLength(14);
+  });
+  it("reads the history once, and works on the demo", async () => {
+    const site = makeSite(demoConfig as unknown as SiteConfig), system = site.systems[0]!, series = system.source.series;
+    let reads = 0;
+    system.source.series = (...a) => { reads++; return series(...a); };
+    const h = await solarBefore(system, site.clock, Math.floor(Date.now() / 1000));
+    expect(h!.days).toHaveLength(14);
+    expect(h!.off).toBeGreaterThan(0);
+    expect(reads).toBe(1);
   });
 });
 

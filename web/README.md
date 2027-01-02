@@ -122,6 +122,8 @@ The Now page says how much solar to expect for the rest of today and for tomorro
 
 It does not know the weather, so a sudden change in it is a surprise. It expects what the panels were *used* for: when the battery is often full by noon, the sun that was then turned away is not counted. Where Solar Assistant gives a weather forecast, "Solar still to come today" uses that instead.
 
+"Solar expected and made" shows whether to trust it: for up to 14 whole days, what the page expected the evening before beside what the panels made, and how far off that was on average. Nothing is kept for it. `src/core/hindsight.ts` makes the same prediction again for each day, from only the readings there were by that evening. It leaves out the days that the prediction leaves out, and is not there until three days can be judged, which takes a week of readings.
+
 ### The main grid
 
 An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.

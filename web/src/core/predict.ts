@@ -26,24 +26,31 @@ export interface Ahead {
 
 const kWh = (watts: number, seconds = PACE) => watts * seconds / 3.6e6;
 
-/** `made` is W from the panels in steps of PACE, each point at the end of its step, from some days ago up to `t`.
-    null: too few whole days to say. `skip` leaves out a day, given by its midnight. */
-export function predict(made: Point[], t: number, clock: Clock, skip: (midnight: number) => boolean = () => false): Ahead | null {
-  const today = clock.midnight(t), days = new Map<number, Map<number, number>>();
+/** W by step of the day, for each day by its midnight. */
+export function byDay(made: Point[], clock: Clock) {
+  const days = new Map<number, Map<number, number>>();
   for (const [at, watts] of made) {
-    if (at > t) continue;
     const day = clock.midnight(at - 1), slot = Math.round((at - day) / PACE);   // a point at midnight ends the day before
     if (!days.has(day)) days.set(day, new Map());
     days.get(day)!.set(slot, Math.max(0, watts));
   }
+  return days;
+}
+/** A day with a hole in it would pass for a dark one. */
+export const isWhole = (day: number, slots: Map<number, number>, clock: Clock) => slots.size >= .95 * (clock.addDays(day, 1) - day) / PACE;
+export const sumOf = (slots: Map<number, number>) => kWh([...slots.values()].reduce((a, b) => a + b, 0));
+
+/** `made` is W from the panels in steps of PACE, each point at the end of its step, from some days ago up to `t`.
+    null: too few whole days to say. `skip` leaves out a day, given by its midnight. */
+export function predict(made: Point[], t: number, clock: Clock, skip: (midnight: number) => boolean = () => false): Ahead | null {
+  const today = clock.midnight(t), days = byDay(made.filter(([at]) => at <= t), clock);
   const so = days.get(today) ?? new Map<number, number>();
-  // A day with a hole in it would pass for a dark one.
-  const whole = [...days].filter(([day, slots]) => day < today && !skip(day) && slots.size >= .95 * (clock.addDays(day, 1) - day) / PACE).map(d => d[1]);
+  const whole = [...days].filter(([day, slots]) => day < today && !skip(day) && isWhole(day, slots, clock)).map(d => d[1]);
   if (whole.length < ENOUGH) return null;
 
   const usual = (slot: number) => { const v = whole.flatMap(d => d.get(slot) ?? []); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
   const most = (slot: number) => Math.max(0, ...whole.map(d => d.get(slot) ?? 0));
-  const totals = whole.map(d => kWh([...d.values()].reduce((a, b) => a + b, 0))).sort((a, b) => a - b), cut = totals.length >= 7 ? 1 : 0;
+  const totals = whole.map(sumOf).sort((a, b) => a - b), cut = totals.length >= 7 ? 1 : 0;
   const doubt = DOUBT * totals.reduce((a, b) => a + b, 0) / totals.length;
   // Only the steps that today has are compared, so that a gap in its readings is not taken for clouds.
   let got = 0, usually = 0;

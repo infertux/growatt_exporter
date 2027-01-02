@@ -4,6 +4,7 @@ import { BarChart } from "../components/BarChart";
 import { Legend } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
 import { Chip, Panel, Part, tint } from "../components/ui";
+import { SolarCheck } from "./SolarCheck";
 import { barsOf, energyLegend, harvest, solarAhead } from "./power";
 
 type Total = Energy | "free";
@@ -72,6 +73,7 @@ export function Today() {
         height={200} format={W} axis={kW} zero area="Solar" legend="ahead" />
       <p className="note">Expected from what the panels made on the last {got.ahead.days} whole days, not from the weather.</p>
     </Panel>}
+    <SolarCheck />
     <section className="panel clip"><dl className="today">{got && <>
       {site.tariff && knowsFree(driver) && (() => {
         const { symbol, perKwh } = site.tariff, money = (e: Energies) => { const f = free(e); return f == null ? "–" : Math.round(f * perKwh).toLocaleString(site.locale ?? "en-GB"); };
