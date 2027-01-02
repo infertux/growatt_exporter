@@ -31,7 +31,7 @@ These pictures are of its demo, a made-up house with two inverters. [Try it](web
 
 ![Charts tab: power, battery, grid voltage and inverter temperature](doc/solar-page-charts.png)
 
-**Totals**: energy used, made, and taken from the grid and battery by day or month, the highest load, and when the battery got full.
+**Totals**: energy used, made, and taken from the grid and battery by day or month, what that saved, the highest load, and when the battery got full. The table can be downloaded as CSV.
 
 ![Totals tab: energy by day, highest load and when the battery got full](doc/solar-page-totals.png)
 

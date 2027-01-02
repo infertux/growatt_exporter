@@ -27,6 +27,8 @@ export function makeClock(timeZone: string, locale = "en-GB") {
     monthStart: (t: number) => { const d = local(t); return start(d.getUTCFullYear(), d.getUTCMonth(), 1); },
     /** "2026-07-09" -> its midnight */
     parse: (date: string) => { const [y, m, d] = date.split("-").map(Number); return start(y!, m! - 1, d!); },
+    /** "2026-07-09", in any locale. */
+    iso: (t: number) => local(t).toISOString().slice(0, 10),
     format: (t: number, options: Intl.DateTimeFormatOptions) => {
       const key = JSON.stringify(options);
       let f = formats.get(key);
