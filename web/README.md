@@ -124,6 +124,12 @@ It does not know the weather, so a sudden change in it is a surprise. It expects
 
 "Solar expected and made" shows whether to trust it: for up to 14 whole days, what the page expected the evening before beside what the panels made, and how far off that was on average. Nothing is kept for it. `src/core/hindsight.ts` makes the same prediction again for each day, from only the readings there were by that evening. It leaves out the days that the prediction leaves out, and is not there until three days can be judged, which takes a week of readings.
 
+### Savings, and totals as a file
+
+With a `tariff`, Now and Totals say what the power that did not come from the grid would have cost. There is one price, so past days and months are at today's price too. Totals leaves out days it does not know both the power used and the grid power of.
+
+Download CSV on Totals gives the days or months in its table, oldest first: dates as `2027-01-02` or `2027-01`, numbers without separators, units in the headings, and an empty cell where there are no usable readings.
+
 ### The main grid
 
 An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.

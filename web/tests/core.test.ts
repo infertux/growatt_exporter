@@ -3,6 +3,7 @@ import { makeSite } from "../src/core/config";
 import { hintOf, labelOf, plain, shown, usable, warning } from "../src/core/control";
 import { withMain } from "../src/core/live";
 import type { Live } from "../src/core/system";
+import { toCsv } from "../src/core/csv";
 import { chargeOf, fill, holes } from "../src/core/format";
 import { describeHouse } from "../src/core/house";
 import { describe, levelsOf, toState } from "../src/core/state";
@@ -36,6 +37,15 @@ group("time", () => {
   it("shades the night between one day and the next", () => {
     const t = nairobi.parse("2026-12-29"), [night] = nights(nairobi, [-1.29, 36.82], t + DAY / 2, t + 1.5 * DAY);
     expect(nairobi.format(night![0], { hour: "2-digit", minute: "2-digit" })).toMatch(/^18:[34]/);
+  });
+});
+
+group("csv", () => {
+  it("writes plain numbers, and nothing for what is not known", () => expect(toCsv([["Day", "Used (kWh)"], ["2027-01-02", 1234.56789], ["2027-01-03", null], ["x", NaN], ["y", -0.5]])).toBe("Day,Used (kWh)\r\n2027-01-02,1234.568\r\n2027-01-03,\r\nx,\r\ny,-0.5\r\n"));
+  it("quotes what would break a row", () => expect(toCsv([['The "big" one, upstairs', "two\nlines", "a;b"]])).toBe('"The ""big"" one, upstairs","two\nlines","a;b"\r\n'));
+  it("does not let a name become a formula", () => expect(toCsv([["=1+1", "+a", "-a", "@a", "\ta", " =1", '=HYPERLINK("x","y")', "a=b"]])).toBe(`'=1+1,'+a,'-a,'@a,'\ta,' =1,"'=HYPERLINK(""x"",""y"")",a=b\r\n`));
+  it("writes dates the same way in every zone and locale", () => {
+    for (const clock of [makeClock("Africa/Nairobi", "ar-EG"), makeClock("America/Los_Angeles", "en-US")]) expect(clock.iso(clock.parse("2026-07-09"))).toBe("2026-07-09");
   });
 });
 

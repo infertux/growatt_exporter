@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DAY, HM, W, kW, kwh, now, useHere, useLoad, watts, type Colour, type Energies, type Energy, type InverterDriver, type Point } from "../core";
+import { DAY, HM, W, kW, kwh, now, useHere, useLoad, watts, type Colour, type Energies, type Energy, type InverterDriver, type Point, type SiteConfig } from "../core";
 import { BarChart } from "../components/BarChart";
 import { Legend } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
@@ -17,7 +17,11 @@ const STEP = 900;
 export const free = (e: Energies) => e.used != null && e.used > .05 && e.grid != null ? Math.max(0, e.used - e.grid) : null;
 /** Whether that can be said for this inverter at all. */
 export const knowsFree = (driver: InverterDriver) => !!(driver.energy.used && driver.energy.grid);
-const share = (e: Energies) => { const f = free(e); return f == null ? null : f / e.used! * 100; };
+/** What that would have cost from the grid, at the one price the site has. null: not known. */
+export const saved = (e: Energies, { tariff }: SiteConfig) => { const f = free(e); return f == null || !tariff ? null : f * tariff.perKwh; };
+export const money = (v: number | null, { locale }: SiteConfig) => v == null ? "–" : Math.round(v).toLocaleString(locale ?? "en-GB");
+/** Power used without the grid, in % of what was used. */
+export const share = (e: Energies) => { const f = free(e); return f == null ? null : f / e.used! * 100; };
 
 /** Today against yesterday, hour by hour, and what it saved. */
 export function Today() {
@@ -75,10 +79,7 @@ export function Today() {
     </Panel>}
     <SolarCheck />
     <section className="panel clip"><dl className="today">{got && <>
-      {site.tariff && knowsFree(driver) && (() => {
-        const { symbol, perKwh } = site.tariff, money = (e: Energies) => { const f = free(e); return f == null ? "–" : Math.round(f * perKwh).toLocaleString(site.locale ?? "en-GB"); };
-        return <Cell name="Saved today" value={<><small>{symbol}</small> {money(got.today)}</>}>{symbol} {money(got.month)} this month</Cell>;
-      })()}
+      {site.tariff && knowsFree(driver) && <Cell name="Saved today" value={<><small>{site.tariff.symbol}</small> {money(saved(got.today, site), site)}</>}>{site.tariff.symbol} {money(saved(got.month, site), site)} this month</Cell>}
       <Highest name="Highest load today" peak={got.load} />{driver.metrics.solarPower && <Highest name="Most solar today" peak={got.sun} />}
       {got.coming != null && got.today.solar != null && <Cell name="Solar still to come today" value={kwh(got.coming)} unit="kWh">
         <Part colour="solar" percent={100 * got.today.solar / Math.max(.01, got.today.solar + got.coming)} title={got.forecast != null ? "The forecast, scaled to what the panels really make" : "From the days before, and how today has gone so far"} />{kwh(got.today.solar)} of {kwh(got.today.solar + got.coming)} kWh made
