@@ -130,6 +130,12 @@ It does not know the weather, so a sudden change in it is a surprise. It expects
 
 The service that runs the automations has the same in [predict.py](../control/predict.py): change them together. `control/tests/solar_cases.json` holds both to the same figures.
 
+### Savings, and totals as a file
+
+With a `tariff`, Now and Totals say what the power that did not come from the grid would have cost. There is one price, so past days and months are at today's price too. Totals leaves out days it does not know both the power used and the grid power of.
+
+Download CSV on Totals gives the days or months in its table, oldest first: dates as `2027-01-02` or `2027-01`, numbers without separators, units in the headings, and an empty cell where there are no usable readings.
+
 ### The main grid
 
 An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.
