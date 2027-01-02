@@ -4,8 +4,9 @@ import { useSwitches } from "../core/switches";
 import { Toggle } from "./Legend";
 import { css, tint } from "./ui";
 
-/** How full the battery is, where it is heading, and the charges at which the inverter changes over. */
-export function BatteryBar() {
+/** How full the battery is, where it is heading, and the charges at which the inverter changes over.
+    `today`: whether it gets full today. It counts on the sun and the use to come, so it stands in for the time at the rate of now. */
+export function BatteryBar({ today }: { today?: string }) {
   const { live, clock } = useHere(), on = useSwitches(), s = live?.state;
   if (live && s?.charge == null) return null;
   const charge = s?.charge ?? 0, next = live?.next, levels = live?.levels ?? [], t = now();
@@ -13,7 +14,7 @@ export function BatteryBar() {
   return <section className="panel" id="hero">
     <div className="heading">
       <div>{s && <><b>{chargeOf(s)}</b><small>{charge >= 99 ? "Full" : s.battery > IDLE ? "Charging" : s.battery < -IDLE ? "In use" : "Resting"}</small></>}</div>
-      <div id="h-next">{next && about && <><b title="At the rate of the last 15 minutes">{clock.format(about, clock.midnight(about) === clock.midnight(t) ? HM : { weekday: "short", ...HM })}</b><small>{next.what} in about {hours(next.hours)}</small></>}</div>
+      <div id="h-next">{next && about && !(today && next.what === "Full") && <><b title="At the rate of the last 15 minutes">{clock.format(about, clock.midnight(about) === clock.midnight(t) ? HM : { weekday: "short", ...HM })}</b><small>{next.what} in about {hours(next.hours)}</small></>}</div>
     </div>
     <div className="bar">
       <b style={{ width: `${charge}%` }} />
@@ -22,6 +23,7 @@ export function BatteryBar() {
       {levels.filter(l => on("level", l.name)).map(l => <span key={l.name} style={{ left: `${l.at}%`, ...tint(l.colour) }} />)}
     </div>
     <div className="levels">{levels.map(l => <Toggle key={l.name} legend="level" name={l.name} style={tint(l.colour)}>{l.name}<b>{l.at}%</b></Toggle>)}</div>
+    {today && <p className="note">{today}</p>}
   </section>;
 }
 
