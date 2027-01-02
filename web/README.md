@@ -115,6 +115,7 @@ Without it, as in the demo, they are examples in the browser that change nothing
 [automations.py](../control/automations.py): change them together. Its `GET {url}` has `automations` with `version`, `flows` and `log`, and `POST {url}/change` takes
 `{"automations": {"version", "flows"}}`. There a flow's `scope` is `"each"` or the inverter's number. A flow names readings
 and settings, never a make. When a reading it needs is missing or old, it does nothing.
+When an inverter stops reporting altogether, the service [sends an alert](../control/README.md#when-an-inverter-stops-reporting) by itself.
 
 ### Solar still to come
 
