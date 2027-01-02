@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
-import { DAY, DM, HM, now, useEvery, type Clock, type Colour, type Point, type Reading, type Site, type SiteConfig, type Source, type System } from "../core";
+import { DAY, DM, HM, learnFrom, now, useEvery, type Clock, type Colour, type Point, type Reading, type Site, type SiteConfig, type Source, type System } from "../core";
 import { SignedOut, labelOf, shown, signedIn, warning, type ControlConfig } from "../core/control";
 import { readAutomations, saveAutomations, type Done, type Kept } from "../core/automations";
 import { EXAMPLES, SIGNALS, TARGETS, actText, find, fresh, idle, isCheck, readFlows, replay, say, steps, swap, targetText, timeValues, walk, type Act, type Check, type Flow, type Moment, type Signal, type Step, type Values } from "../core/flow";
@@ -7,7 +7,7 @@ import { REFRESH, useHere } from "../core/system";
 import { ACT_LOOK, Decision, size } from "../components/Decision";
 import { Icon } from "../components/icons";
 import { Choices, Panel, css, tint } from "../components/ui";
-import { lineOf } from "./power";
+import { lineOf, solarValues } from "./power";
 
 const STEP = 300, KEY = "automations";
 const OWN: [Signal, Reading][] = [["charge", "charge"], ["solarPower", "solarPower"], ["loadPower", "loadPower"], ["gridVolts", "gridVolts"]];
@@ -21,15 +21,25 @@ async function readNow(systems: System[], mains: Mains): Promise<Values[]> {
   const house = Object.fromEntries(shared(mains).map(([signal, source, id]) => [signal, meters.get(source)?.[id]]));
   return Promise.all(systems.map(async s => { const r = await latest(s.source); return { ...house, ...Object.fromEntries(OWN.map(([signal, id]) => [signal, r[id]])) }; }));
 }
-/** The last 24 hours for every inverter, five minutes at a time. */
-async function readDay(systems: System[], mains: Mains, clock: Clock, place?: [number, number]): Promise<Moment[][]> {
+const foretold = (ask: Signal) => ask === "solarLeft" || ask === "solarTomorrow";
+/** With what is still to come. Nothing is to be expected of an inverter that is silent at the moment. */
+const withSolar = (values: Values, system: System, clock: Clock, made: Point[], at: number): Values => values.solarPower == null ? values : { ...values, ...solarValues(system, clock, made, at) };
+/** The last 24 hours for every inverter, five minutes at a time, and what its panels made on the days to learn from.
+    The solar still to come is what would have been said at each moment: nothing later goes into it. It is work, so only for `ahead`. */
+export async function readDay(systems: System[], mains: Mains, clock: Clock, ahead: boolean, place?: [number, number]): Promise<{ day: Moment[][]; made: Point[][] }> {
   const t1 = Math.floor(now() / STEP) * STEP, span = { t0: t1 - DAY, t1, step: STEP }, times = Array.from({ length: DAY / STEP + 1 }, (_, i) => span.t0 + i * STEP);
   const line = (source: Source, id: Reading) => source.series(id, span).then(p => new Map(p), error => { console.error(error); return new Map(); }) as Promise<Map<number, Point[1]>>;
   const house = await Promise.all(shared(mains).map(async ([signal, source, id]) => [signal, await line(source, id)] as const)), sky = times.map(t => timeValues(clock, t, place));
-  return Promise.all(systems.map(async s => {
-    const own = await Promise.all(OWN.filter(([, id]) => s.driver.metrics[id]).map(async ([signal, id]) => [signal, await line(s.source, id)] as const));
-    return times.map((at, i) => ({ at, values: { ...sky[i], ...Object.fromEntries([...house, ...own].flatMap(([signal, points]) => points.has(at) ? [[signal, points.get(at)!]] : [])) } }));
+  const made = Promise.all(systems.map(async s => {
+    const last = ahead ? learnFrom(t1, clock, s.since) : null, first = learnFrom(span.t0, clock, s.since) ?? last;
+    return first && last && s.driver.metrics.solarPower ? s.source.series("solarPower", { ...first, t1: last.t1 }).catch((error): Point[] => { console.error(error); return []; }) : [];
   }));
+  const day = await Promise.all(systems.map(async (s, k) => {
+    const own = await Promise.all(OWN.filter(([, id]) => s.driver.metrics[id]).map(async ([signal, id]) => [signal, await line(s.source, id)] as const));
+    const past = (await made)[k]!;
+    return times.map((at, i) => ({ at, values: withSolar({ ...sky[i], ...Object.fromEntries([...house, ...own].flatMap(([signal, points]) => points.has(at) ? [[signal, points.get(at)!]] : [])) }, s, clock, past, at) }));
+  }));
+  return { day, made: await made };
 }
 
 /* ---- where the flows are kept ---- */
@@ -89,9 +99,11 @@ function OnServer({ control, all, ...around }: Around & { control: ControlConfig
 
 function Flows({ systems, site, clock, mains, shelf: { flows, keep, server } }: Around & { shelf: Shelf }) {
   const mine = flows.filter(f => f.scope === "each" || systems.some(s => s.config.id === f.scope)), [picked, pick] = useState<string | null>(null), [sure, setSure] = useState(false), flow = mine.find(f => f.id === picked) ?? mine[0];
-  const [live, setLive] = useState<Values[] | null>(null), [day, setDay] = useState<Moment[][] | null>(null), [at, setAt] = useState<number | null>(null), [playing, play] = useState(false), [chosen, choose] = useState<string | null>(null);
+  const [live, setLive] = useState<Values[] | null>(null), [day, setDay] = useState<Moment[][] | null>(null), [made, setMade] = useState<Point[][]>([]), [at, setAt] = useState<number | null>(null), [playing, play] = useState(false), [chosen, choose] = useState<string | null>(null);
   useEvery(REFRESH * 2, () => { readNow(systems, mains).then(setLive); }, []);
-  useEvery(STEP, () => { readDay(systems, mains, clock, site.place).then(setDay); }, []);
+  const ahead = mine.some(f => steps(f.root).some(s => isCheck(s) && foretold(s.ask))), wanted = useRef(ahead);
+  wanted.current = ahead;
+  useEvery(STEP, () => { readDay(systems, mains, clock, ahead, site.place).then(r => { if (wanted.current === ahead) { setDay(r.day); setMade(r.made); } }); }, [ahead]);
   useEffect(() => { if (begun) { const f = begun; begun = null; keep([...flows, f]); pick(f.id); if (isCheck(f.root)) choose(f.root.yes.id); } }, []);
   const editor = useRef<HTMLDivElement>(null);
   useEffect(() => { editor.current?.scrollIntoView({ block: "nearest" }); }, [chosen]);
@@ -104,8 +116,8 @@ function Flows({ systems, site, clock, mains, shelf: { flows, keep, server } }: 
   useEffect(() => { if (at == null) play(false); }, [at]);
 
   const moving = systems.map((system, i) => ({ system, i, colour: systems.length > 1 ? lineOf(i).colour : "battery" as Colour })).filter(({ system }) => flow?.scope === "each" || flow?.scope === system.config.id);
-  const sky = timeValues(clock, now(), site.place);
-  const travellers = moving.map(({ system, i, colour }) => ({ name: system.config.name, colour, values: at != null && day ? day[i]![at]!.values : { ...sky, ...live?.[i] } }));
+  const sky = timeValues(clock, now(), site.place), present = useMemo(() => live?.map((values, i) => withSolar(values, systems[i]!, clock, made[i] ?? [], now())), [live, made]);
+  const travellers = moving.map(({ system, i, colour }) => ({ name: system.config.name, colour, values: at != null && day ? day[i]![at]!.values : { ...sky, ...present?.[i] } }));
   const past = useMemo(() => flow && day ? moving.map(({ i }) => replay(flow, day[i]!)) : null, [flow, day]);
   const time = (t: number) => clock.format(t, HM), when = (t: number) => clock.format(t, t > now() - DAY / 2 ? HM : { ...DM, ...HM }), nameOf = (n: number) => systems.find(s => s.config.inverter === n)?.config.name ?? `Inverter ${n}`, change = (next: Partial<Flow>) => { setSure(false); if (flow) keep(flows.map(f => f.id === flow.id ? { ...flow, ...next } : f)); };
   const open = (id: string) => { pick(id); choose(null); setSure(false); };
@@ -200,12 +212,13 @@ function Edit({ step, flow, signals, save, done }: { step: Step; flow: Flow; sig
     </Panel>;
   }
   const { name, max, step: by } = SIGNALS[step.ask], set = (next: Partial<Check>) => save({ ...step, ...next });
-  const START: Partial<Record<Signal, number>> = { charge: 30, solarPower: 500, loadPower: 900, gridVolts: 200, mainVolts: 200, mainPower: 2000, heavyPower: 1000, hour: 18, daylight: 1 };
+  const START: Partial<Record<Signal, number>> = { charge: 30, solarPower: 500, solarLeft: 3, solarTomorrow: 5, loadPower: 900, gridVolts: 200, mainVolts: 200, mainPower: 2000, heavyPower: 1000, hour: 18, daylight: 1 };
   return <Panel className="options" title="The question" side={<button onClick={done}>Done</button>}>
     <label>Is <select value={step.ask} onChange={e => { const ask = e.target.value as Signal; set({ ask, value: START[ask]!, ...(ask === "daylight" && { op: "above" }) }); }}>{signals.map(s => <option key={s} value={s}>{SIGNALS[s].name.toLowerCase()}</option>)}</select></label>
     {step.ask === "daylight" ? <span>up?</span> : <>
       <select aria-label="Compared with" value={step.op} onChange={e => set({ op: e.target.value as Check["op"] })}><option value="above">{step.ask === "hour" ? "after" : "above"}</option><option value="below">{step.ask === "hour" ? "before" : "below"}</option></select>
       <span className="slide"><input type="range" aria-label={name} min={0} max={max} step={by} value={step.value} aria-valuetext={say(step.ask, step.value)} onChange={e => set({ value: +e.target.value })} /><b>{say(step.ask, step.value)}</b></span></>}
+    {foretold(step.ask) && <span className="hint">From what the panels made in the last two weeks, not from the weather: it does not see a cloudy day coming.{step.ask === "solarTomorrow" && " After midnight, tomorrow is the day after."}</span>}
     <span className="tools"><button onClick={() => save({ ...step, yes: step.no, no: step.yes })}>Swap yes and no</button><button onClick={() => save(step.yes, null)}>Remove, keep Yes</button><button onClick={() => save(step.no, null)}>Remove, keep No</button></span>
   </Panel>;
 }

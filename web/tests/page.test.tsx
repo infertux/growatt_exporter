@@ -240,6 +240,20 @@ it("reads the days before only once a day", async () => {
   expect(reads).toBe(first + 5);   // the prediction only
 });
 
+it("asks about the solar still to come, and waits when it is not known", async () => {
+  const t = Date.now() / 1000, whole = Array.from({ length: 13 * 96 }, (_, i) => [t - i * 900, "1000"]).reverse();
+  const site = config({ control: { url: "settings", signIn: "/login?next=" } });
+  service.flows = [{ id: "a", name: "Dull", scope: 1, wait: 0, on: false, root: { id: "r", ask: "solarTomorrow", op: "below", value: 24.5, yes: { id: "y", do: "alert", text: "Dull" }, no: { id: "n", do: "nothing" } } }];
+  store = query => query.includes("solar_pv_power") && query.includes("[900s]") ? reply({ data: { result: [{ metric: {}, values: whole }] } }) : undefined;
+  await show("#house/automations", site); await pass(1);
+  expect(text()).toContain("Solar expected tomorrow below 24.5 kWh?");
+  expect(host.querySelector(".outcome")!.textContent).toBe("HouseSend an alert: Dull");
+  expect(host.querySelector(".told")!.textContent).toBe("24 kWh");
+  store = query => query.includes("solar_pv_power") && query.includes("[900s]") ? fails() : undefined;
+  await pass(300);
+  expect(host.querySelector(".outcome")!.textContent).toContain("a reading is missing");
+});
+
 it("says whether the battery gets full today, and not also when it would at the rate of now", async () => {
   // 5 kWh, charging at 15:00 in Nairobi, after days of 1 kW from 6 to 18 and a house that uses 200 W.
   const now = { loadPower: 200, solarPower: 1000, gridPower: 0, gridVolts: 230, batteryPower: 800, charge: 40, outputVolts: 230 };

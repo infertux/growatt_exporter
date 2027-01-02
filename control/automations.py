@@ -18,11 +18,13 @@ import os
 import threading
 import time
 
+import predict
+
 OWN = {"charge": "battery_{}/state_of_charge", "solarPower": "inverter_{}/pv_power",
        "loadPower": "inverter_{}/load_power", "gridVolts": "inverter_{}/grid_voltage"}
 HOUSE = {"mainVolts": ("meters/mains", "meter_volts"), "mainPower": ("meters/mains", "meter_power"),
          "heavyPower": ("meters/cookers", "meter_power")}
-ASKS = (*OWN, *HOUSE, "hour", "daylight")
+ASKS = (*OWN, *HOUSE, "hour", "daylight", *predict.ASKS)
 # Not at what charge the inverter switches off: a safe shutdown of servers may count on that one.
 SETTINGS = ("output_source_priority", "charger_source_priority", "to_grid_battery_capacity", "back_to_battery_capacity")
 FRESH = {"own": 60, "house": 180}  # seconds; an inverter is read every 5, a meter sent every 60
@@ -90,15 +92,24 @@ def acts(step):
     return [*acts(step["yes"]), *acts(step["no"])] if "ask" in step else [step]
 
 
+def asks(step):
+    """Everything it can ask for."""
+    return {step["ask"], *asks(step["yes"]), *asks(step["no"])} if "ask" in step else set()
+
+
 def inverters(flow, known):
     return [n for n in known if flow["scope"] in ("each", n)]
 
 
-def check_together(flows, known, allowed):
+def check_together(flows, known, allowed, solar=()):
     """Raises Wrong for one that is on and can never work, or that works against another.
-    allowed: inverter, setting, value -> whether the inverter takes it."""
+    allowed: inverter, setting, value -> whether the inverter takes it.
+    solar: the inverters whose solar still to come can be known."""
     owner = {}
     for flow in (f for f in flows if f["on"]):
+        if asks(flow["root"]) & set(predict.ASKS):
+            for n in inverters(flow, known):
+                need(n in solar, f"“{flow['name']}”: the solar still to come is not known for inverter {n}. The service needs HISTORY and SITE for that.")
         for act in (a for a in acts(flow["root"]) if a["do"] == "set"):
             for n in inverters(flow, known):
                 need(allowed(n, act["setting"], act["to"]), f"“{flow['name']}”: inverter {n} does not take {act['to']} for {act['setting']}.")
@@ -143,8 +154,9 @@ def write_whole(path, kept):
 class Readings:
     """The last of every reading, and when it came."""
 
-    def __init__(self, prefix="solar_assistant", place=None):
-        self.prefix, self.place = prefix, place
+    def __init__(self, prefix="solar_assistant", place=None, solar=None):
+        """solar: a predict.Solar, when the days before can be read."""
+        self.prefix, self.place, self.solar = prefix, place, solar
         self.lock, self.heard = threading.Lock(), {}
 
     def topics(self):
@@ -192,6 +204,8 @@ class Readings:
             noon = now - (local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec) + 43200
             rise, down = sun(noon, *self.place)
             found["daylight"] = int(rise <= now < down)
+        if self.solar and found["solarPower"] is not None:  # nothing to expect of an inverter that is silent now
+            found |= self.solar.values(inverter, now)
         return {name: value for name, value in found.items() if value is not None}
 
 

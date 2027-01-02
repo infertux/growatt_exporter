@@ -10,6 +10,8 @@ import type { Point, Span } from "./types";
 export const LEARN = 14, ENOUGH = 3;
 /** Seconds between two points. */
 export const PACE = 900;
+/** Seconds after the last reading from which an automation is not told what to expect. */
+export const OLD = 1800;
 /** How much of a usual day today's sun is weighed against: a dark first hour says little about the afternoon. */
 const DOUBT = .25;
 
@@ -29,8 +31,10 @@ const kWh = (watts: number, seconds = PACE) => watts * seconds / 3.6e6;
 /** W by step of the day, for each day by its midnight. */
 export function byDay(made: Point[], clock: Clock) {
   const days = new Map<number, Map<number, number>>();
+  let day = 0, end = 0;   // they come in order, so a day is looked up once
   for (const [at, watts] of made) {
-    const day = clock.midnight(at - 1), slot = Math.round((at - day) / PACE);   // a point at midnight ends the day before
+    if (at <= day || at > end) end = clock.addDays(day = clock.midnight(at - 1), 1);
+    const slot = Math.round((at - day) / PACE);   // a point at midnight ends the day before
     if (!days.has(day)) days.set(day, new Map());
     days.get(day)!.set(slot, Math.max(0, watts));
   }
@@ -80,4 +84,12 @@ export function learnFrom(t: number, clock: Clock, since: number): Span | null {
   if (since > clock.addDays(t, -ENOUGH)) return null;
   const first = Math.max(clock.addDays(t, -LEARN), since);
   return { t0: first + PACE, t1: first + Math.floor((t - first) / PACE) * PACE, step: PACE };
+}
+
+/** What an automation may go by at the moment `t`, from no later reading, so that it can also be asked about a
+    moment that has passed. null: too few days, or the last reading is old. The server has the same in
+    control/predict.py, and control/tests/solar_cases.json holds both to it. */
+export function expected(made: Point[], t: number, clock: Clock, since: number, skip?: (midnight: number) => boolean): Ahead | null {
+  const span = learnFrom(t, clock, since), known = span ? made.filter(([at, watts]) => at >= span.t0 && at <= span.t1 && Number.isFinite(watts)) : [];
+  return known.length && t - known.at(-1)![0] <= OLD ? predict(known, t, clock, skip) : null;
 }

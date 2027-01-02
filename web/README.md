@@ -117,11 +117,19 @@ Without it, as in the demo, they are examples in the browser that change nothing
 and settings, never a make. When a reading it needs is missing or old, it does nothing.
 When an inverter stops reporting altogether, the service [sends an alert](../control/README.md#when-an-inverter-stops-reporting) by itself.
 
+A flow can ask how much solar is still expected today, and tomorrow, in kWh from that inverter's panels. This is the
+figure of [Solar still to come](#solar-still-to-come), never a weather forecast. So "charge from the grid tonight if tomorrow looks poor" means
+"if the last two weeks were poor": **tomorrow's figure hardly moves for a cloudy day that is coming.** After midnight, tomorrow is the day after,
+and the day that has begun is "today". Playing back the last 24 hours shows what would have been expected at each moment.
+To run such a flow the service has to read the same store: [how](../control/README.md#solar-still-to-come). Until it can, the flow cannot be turned on.
+
 ### Solar still to come
 
 The Now page says how much solar to expect for the rest of today and for tomorrow. It works this out in `src/core/predict.ts` from what the panels made at each time of day on the last 14 days, and for today also from how today has gone so far. It needs three whole days of readings, no forecast service, and asks nobody outside the site.
 
-It does not know the weather, so a sudden change in it is a surprise. It expects what the panels were *used* for: when the battery is often full by noon, the sun that was then turned away is not counted. Where Solar Assistant gives a weather forecast, "Solar still to come today" uses that instead.
+It does not know the weather, so a sudden change in it is a surprise. It expects what the panels were *used* for: when the battery is often full by noon, the sun that was then turned away is not counted. Where Solar Assistant gives a weather forecast, "Solar still to come today" uses that instead; automations never do.
+
+The service that runs the automations has the same in [predict.py](../control/predict.py): change them together. `control/tests/solar_cases.json` holds both to the same figures.
 
 "Solar expected and made" shows whether to trust it: for up to 14 whole days, what the page expected the evening before beside what the panels made, and how far off that was on average. Nothing is kept for it. `src/core/hindsight.ts` makes the same prediction again for each day, from only the readings there were by that evening. It leaves out the days that the prediction leaves out, and is not there until three days can be judged, which takes a week of readings.
 

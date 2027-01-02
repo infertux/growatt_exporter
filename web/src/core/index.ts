@@ -3,7 +3,7 @@ export * from "./types";
 export * from "./time";
 export * from "./format";
 export { downloadCsv, type Field } from "./csv";
-export { learnFrom, predict, type Ahead } from "./predict";
+export { expected, learnFrom, predict, type Ahead } from "./predict";
 export { fullToday, withRoom, type FullToday } from "./fill";
 export { hindsight, lookBack, type Hindsight } from "./hindsight";
 export { IDLE, type Next } from "./state";

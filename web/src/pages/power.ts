@@ -1,4 +1,4 @@
-import { DAY, fullToday, hindsight, learnFrom, lookBack, now, predict, reports, withRoom, type Ahead, type Clock, type Colour, type Energy, type FullToday, type Hindsight, type InverterDriver, type Point, type Reading, type Source, type Span, type State, type System } from "../core";
+import { DAY, expected, fullToday, hindsight, learnFrom, lookBack, now, predict, reports, withRoom, type Ahead, type Clock, type Colour, type Energy, type FullToday, type Hindsight, type InverterDriver, type Point, type Reading, type Source, type Span, type State, type System } from "../core";
 import type { Series } from "../components/LineChart";
 import type { LegendEntry } from "../components/Legend";
 
@@ -41,6 +41,11 @@ export async function solarAhead({ driver, source, since, wrongClock }: System, 
   const made = await source.series("solarPower", span), today = clock.midnight(t);
   const ahead = predict(made, t, clock, wrongDay(wrongClock));
   return ahead && { ...ahead, made: made.filter(([at]) => at > today) };
+}
+/** The same for an automation, at any moment up to the end of `made`. */
+export function solarValues({ since, wrongClock }: System, clock: Clock, made: Point[], t: number): { solarLeft?: number; solarTomorrow?: number } {
+  const ahead = expected(made, t, clock, since, wrongDay(wrongClock));
+  return ahead ? { solarLeft: ahead.left, solarTomorrow: ahead.tomorrow } : {};
 }
 /** Whether the battery gets full today. `weather`: the sun is a weather forecast's. null: it has been full today, or too little is known. */
 export async function batteryAhead(system: System, clock: Clock, state: State, t: number): Promise<FullToday & { weather: boolean } | null> {
