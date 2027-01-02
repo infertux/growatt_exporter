@@ -5,7 +5,7 @@ import { GridMonth } from "../components/GridMonth";
 import { Legend, type LegendEntry } from "../components/Legend";
 import { LineChart, type Band } from "../components/LineChart";
 import { Today } from "./Today";
-import { harvest, lastDay, powerLegend, powerOf, readSeries } from "./power";
+import { batteryAhead, harvest, lastDay, powerLegend, powerOf, readSeries } from "./power";
 
 export function Now() {
   const { live, system } = useHere(), grid = system.driver.metrics.gridVolts != null;
@@ -13,13 +13,24 @@ export function Now() {
     {/* A fault is said in words. Otherwise the pictures say it, and this is for screen readers. */}
     {live && <h1 id="headline" className={live.idle ? "" : "sr"}>{live.headline}</h1>}
     <p id="why">{live?.why}</p>
-    <BatteryBar />
+    <BatteryBar today={useFullToday()} />
     <div className="grid now">
       <section className="panel flowing"><Flow state={live?.state ?? null} noInput={live?.noInput} />{grid && <GridMonth />}</section>
       <LastDay />
     </div>
     <Today />
   </>;
+}
+
+/** Whether the battery gets full today, in words. Nothing when that cannot be said, or it has been. */
+function useFullToday(): string | undefined {
+  const { live, system, clock } = useHere(), state = live && !live.latest.stopped ? live.state : null;
+  const got = useLoad(async () => state && batteryAhead(system, clock, state, now()), [!state]);
+  if (!got || state?.charge == null || state.charge >= system.fullAt) return;
+  const by = `going by ${got.weather ? "the forecast" : "the days before"}`;
+  // No better than a quarter of an hour, and never in the past.
+  if (got.at != null) return `Likely full at about ${clock.format(Math.ceil(got.at / 900) * 900, HM)}, ${by}.`;
+  return `Not expected to be full today${got.reach == null ? "" : `: it should reach about ${Math.floor(got.reach)}%`}, ${by}.`;
 }
 
 function LastDay() {
