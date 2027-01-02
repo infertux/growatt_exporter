@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from "vitest";
-import { makeSite } from "../src/core/config";
+import { makeSite, type System } from "../src/core/config";
 import { hintOf, labelOf, plain, shown, usable, warning } from "../src/core/control";
 import { withMain } from "../src/core/live";
 import type { Live } from "../src/core/system";
@@ -7,6 +7,7 @@ import { chargeOf, fill, holes } from "../src/core/format";
 import { describeHouse } from "../src/core/house";
 import { describe, levelsOf, toState } from "../src/core/state";
 import { DAY, makeClock, nights } from "../src/core/time";
+import { fullToday, withRoom } from "../src/core/fill";
 import { learnFrom, predict } from "../src/core/predict";
 import type { Point, Readings, SiteConfig } from "../src/core/types";
 import { drivers } from "../src/drivers";
@@ -15,7 +16,7 @@ import { growattSpf } from "../src/drivers/growatt-spf";
 import { meter } from "../src/drivers/meter";
 import { byMonth } from "../src/pages/Mains";
 import { pages } from "../src/pages";
-import { added, lineOf, solarAhead } from "../src/pages/power";
+import { added, batteryAhead, lineOf, solarAhead } from "../src/pages/power";
 import { daily, queries } from "../src/sources/victoria-metrics";
 import demoConfig from "../public/config.json";
 
@@ -269,6 +270,83 @@ group("predicting solar", () => {
     expect(a!.days).toBe(14);
     expect(a!.tomorrow).toBeGreaterThanOrEqual(a!.range[0]);
     expect(a!.tomorrow).toBeLessThanOrEqual(a!.range[1]);
+  });
+});
+
+group("whether the battery gets full today", () => {
+  const clock = makeClock("Africa/Nairobi"), today = clock.parse("2026-07-20"), noon = today + DAY / 2, end = today + DAY;
+  const flat = (watts: number, until = 18): Point[] => Array.from({ length: 96 }, (_, i) => [today + (i + 1) * 900, i < until * 4 ? watts : 0]);
+  const ask = (r: Readings, solar: Point[], load: Point[] = flat(0), more = {}) =>
+    fullToday(toState({ capacity: 10, charge: 50, gridVolts: 230, offAt: 15, toGridAt: 20, backAt: 30, ...r }, null, 50), { solar, load, t: noon, end, fullAt: 97, ...more });
+  const reach = (...a: Parameters<typeof ask>) => (ask(...a) as { reach: number | null }).reach;
+
+  it("says when, with the losses on the way in", () => {
+    // 47% of 10 kWh is 4.7 kWh, at 1.9 kW.
+    expect(ask({}, flat(2000))!.at).toBeCloseTo(noon + 4.7 / 1.9 * 3600);
+  });
+  it("says what it reaches instead, and that it only goes down", () => {
+    expect(ask({}, flat(1000), flat(450))).toMatchObject({ at: null });
+    expect(reach({}, flat(1000), flat(450, 24))).toBeCloseTo(50 + 6 * (.95 - .5) * 10);   // not the lower charge at midnight
+    expect(ask({}, flat(0), flat(450))).toEqual({ at: null, reach: null });
+  });
+  it("does not take the charge before the night is used up for what it reaches", () => {
+    const load = flat(900, 24), sun = flat(0).map(([t]): Point => [t, t > noon + 2 * 3600 && t <= noon + 3 * 3600 ? 2000 : 0]);
+    expect(reach({}, sun, load)).toBeCloseTo(50 - 20 + 9);
+  });
+  it("counts the use by the time of day", () => {
+    const late = flat(0).map(([t]): Point => [t, t > today + 16 * 3600 ? 2000 : 0]);
+    expect(ask({}, flat(2000), late)!.at).toBe(ask({}, flat(2000))!.at);
+    expect(ask({}, flat(2000), flat(900))!.at).toBeCloseTo(noon + 4.7 / .9 * 3600);
+  });
+  it("starts within a step", () => expect(ask({}, flat(2000), flat(0), { t: noon + 450 })!.at).toBeCloseTo(noon + 450 + 4.7 / 1.9 * 3600));
+  it("keeps to the charge current, where it is known and for this inverter alone", () => {
+    expect(ask({ chargeAmps: 20, batteryVolts: 50 }, flat(2000))!.at).toBeCloseTo(noon + 4.7 * 3600);
+    for (const r of [{ chargeAmps: 20 }, { batteryVolts: 50 }]) expect(ask(r, flat(2000))).toEqual(ask({}, flat(2000)));
+    expect(ask({ chargeAmps: 20, batteryVolts: 50 }, flat(2000), flat(0), { limited: false })).toEqual(ask({}, flat(2000)));
+  });
+  it("leaves the use to the grid until the battery is back", () => {
+    const on = { loadPower: 900, gridPower: 900 }, sun = flat(1000), use = flat(900);
+    expect(reach({ ...on, charge: 15 }, sun, use)).toBeLessThan(33);
+    expect(reach({ ...on, charge: 15 }, sun, use)).toBeGreaterThan(30);
+    expect(reach({ ...on, charge: 35 }, sun, use)).toBeCloseTo(35 + 6 * 9.5);   // kept on the grid by its settings
+  });
+  it("counts grid charging only while it is on", () => {
+    const on = { loadPower: 500, gridPower: 2500, batteryPower: 2000 };
+    expect(ask(on, flat(0))!.at).toBeCloseTo(noon + 4.7 / 2 * 3600);
+    expect(ask({ ...on, batteryFromGrid: 1000 }, flat(0))!.at).toBeCloseTo(noon + 4.7 * 3600);
+    expect(ask({ loadPower: 500, gridPower: 500 }, flat(0))).toEqual({ at: null, reach: null });
+    expect(reach({ ...on, charge: 25 }, flat(0))).toBeCloseTo(30);
+  });
+  it("switches off, and does not go to the grid, while that is out", () => {
+    const use = flat(900, 15), sun = flat(0).map(([t]): Point => [t, t > today + 15 * 3600 && t <= today + 16 * 3600 ? 1000 : 0]);
+    expect(reach({ gridVolts: 0, charge: 20 }, sun, use)).toBeCloseTo(15 + 9.5);
+  });
+  it("says nothing when it does not know, or the battery is full", () => {
+    for (const r of [{ charge: undefined }, { capacity: undefined }, { capacity: 0 }, { charge: 97 }] as Readings[]) expect(ask(r, flat(2000))).toBeNull();
+  });
+  it("gives back the sun that a full battery turned away", () => {
+    const at = (n: number) => today - n * DAY + 9 * 3600, made: Point[] = [[at(3), 1000], [at(2), 800], [at(1), 200]];
+    expect(withRoom(made, [[at(3), 60], [at(2), 70], [at(1), 98]], 97, clock)).toEqual([[at(3), 1000], [at(2), 800], [at(1), 900]]);
+    expect(withRoom(made, made.map(([t]) => [t, 98]), 97, clock)).toEqual(made);
+  });
+
+  const t = Math.floor(Date.now() / 1000), site = makeSite(demoConfig as unknown as SiteConfig);
+  const state = (more: Readings = {}) => toState({ capacity: 5, charge: 50, gridVolts: 230, ...more }, null, 50);
+  const never = (system: System): System => ({ ...system, source: { ...system.source, full: async () => ({ got: null, was: null }) } });
+  it("works on each inverter of the demo", async () => {
+    for (const system of site.systems) expect(await batteryAhead(never(system), site.clock, state(), t), system.config.id).toMatchObject({ weather: false });
+  });
+  it("does not say it again once it got full, nor without a size or enough days", async () => {
+    const system = never(site.systems[0]!);
+    expect(await batteryAhead({ ...system, source: { ...system.source, full: async () => ({ got: t - 60, was: t - 60 }) } }, site.clock, state(), t)).toBeNull();
+    expect(await batteryAhead(system, site.clock, state({ capacity: undefined as never }), t)).toBeNull();
+    expect(await batteryAhead({ ...system, since: t - DAY }, site.clock, state(), t)).toBeNull();
+  });
+  it("takes the sun from a weather forecast where there is one", async () => {
+    const system = never(site.systems[0]!), midday = site.clock.midnight(t) - DAY / 2, average = system.source.average;
+    const given = (left: number) => batteryAhead({ ...system, source: { ...system.source, average: async (id, s, at) => id === "forecastLeft" ? left : average(id, s, at) } }, site.clock, state(), midday);
+    expect(await given(100)).toMatchObject({ weather: true, at: expect.any(Number) });
+    expect(await given(0)).toMatchObject({ weather: true, at: null, reach: null });
   });
 });
 

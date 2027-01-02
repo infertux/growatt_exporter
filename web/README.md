@@ -122,6 +122,17 @@ The Now page says how much solar to expect for the rest of today and for tomorro
 
 It does not know the weather, so a sudden change in it is a surprise. It expects what the panels were *used* for: when the battery is often full by noon, the sun that was then turned away is not counted. Where Solar Assistant gives a weather forecast, "Solar still to come today" uses that instead.
 
+### Whether the battery gets full today
+
+Under the battery's charge, the Now page says at about what time it is likely to be full, or what charge it should reach instead. `src/core/fill.ts` takes the solar expected for the rest of today and the house's usual use at each time of day, more or less of it by how today has gone, and runs them through the battery in quarter hours. "Full" is the system's `fullAt`, 97% unless the site says otherwise.
+
+It is an estimate, and it does not know the weather, except where Solar Assistant gives a forecast. It says nothing once the battery got full today, or without a charge, a battery size (`capacity`, from the inverter or `defaults`) or three whole days of solar and use. It simplifies:
+
+- **Losses** are fixed: 95% of the solar is stored, and 90% of what leaves the battery reaches the house. What the inverter itself uses is not counted.
+- **The charge current limit** counts when the inverter reports it, at the battery's voltage now. It does not count for inverters read as one with `parallel`. That charging slows down near full is not counted.
+- **The grid** is taken to stay as it is now, on or out. On it, the house uses nothing from the battery and all the solar goes into it, until the charge is back at "Back to battery at". Grid charging counts only if it is going on now, at the same power, and until then too.
+- **Sun turned away**: in quarter hours when the battery was full, the solar is taken from the days when it was not. So this can count on more sun than "Solar still to come today". If it was full at that time on all of the days, the solar is as low as it was used, and the answer is too cautious.
+
 ### The main grid
 
 An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.

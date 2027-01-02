@@ -1,4 +1,4 @@
-import { DAY, learnFrom, now, predict, reports, type Ahead, type Clock, type Colour, type Energy, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
+import { DAY, fullToday, learnFrom, now, predict, reports, withRoom, type Ahead, type Clock, type Colour, type Energy, type FullToday, type InverterDriver, type Point, type Reading, type Source, type Span, type State, type System } from "../core";
 import type { Series } from "../components/LineChart";
 import type { LegendEntry } from "../components/Legend";
 
@@ -40,6 +40,22 @@ export async function solarAhead({ driver, source, since, wrongClock }: System, 
   const made = await source.series("solarPower", span), today = clock.midnight(t);
   const ahead = predict(made, t, clock, day => wrongClock.some(([a, b]) => day >= a && day < b));
   return ahead && { ...ahead, made: made.filter(([at]) => at > today) };
+}
+/** Whether the battery gets full today. `weather`: the sun is a weather forecast's. null: it has been full today, or too little is known. */
+export async function batteryAhead(system: System, clock: Clock, state: State, t: number): Promise<FullToday & { weather: boolean } | null> {
+  const { driver, source, since, wrongClock, fullAt, config } = system, span = driver.metrics.solarPower ? learnFrom(t, clock, since) : null;
+  if (!span || state.charge == null || !state.readings.capacity) return null;
+  const [made, used, charge, { got }, k, said] = await Promise.all([source.series("solarPower", span), source.series("loadPower", span), source.series("charge", span),
+    source.full(Math.max(300, t - clock.midnight(t)), t), harvest(system), driver.metrics.forecastLeft ? source.average("forecastLeft", 300) : null]);
+  if (got != null) return null;
+  const skip = (day: number) => wrongClock.some(([a, b]) => day >= a && day < b), ahead = (points: Point[]) => predict(points, t, clock, skip);
+  const sun = ahead(withRoom(made, charge, fullAt, clock)), plain = ahead(made), load = ahead(used);
+  if (!sun || !plain || !load) return null;
+  // The forecast gives only a sum. The days before say how it is spread over the day.
+  const weather = k > 0 && said != null && plain.left > .05, scale = weather ? said * k / plain.left : 1;
+  // The limit is each inverter's own, and it is not known here how many are in parallel.
+  const answer = fullToday(state, { solar: sun.points.map(([at, w]) => [at, w * scale]), load: load.points, t, end: clock.addDays(t, 1), fullAt, limited: !config.parallel });
+  return answer && { ...answer, weather };
 }
 /** The last 24 hours, up to the last whole step. */
 export function lastDay(step = 300): Span { const t1 = Math.floor(now() / step) * step; return { t0: t1 - DAY, t1, step }; }

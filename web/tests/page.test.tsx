@@ -228,3 +228,31 @@ it("says what solar to expect, and nothing of it when there are too few readings
   expect(text()).toContain("Most solar today");
   expect(text()).not.toMatch(/Solar today and tomorrow|expected tomorrow/);
 });
+
+it("says whether the battery gets full today, and not also when it would at the rate of now", async () => {
+  // 5 kWh, charging at 15:00 in Nairobi, after days of 1 kW from 6 to 18 and a house that uses 200 W.
+  const now = { loadPower: 200, solarPower: 1000, gridPower: 0, gridVolts: 230, batteryPower: 800, charge: 40, outputVolts: 230 };
+  let latest: Record<string, number> = { ...now, capacity: 5 };
+  vi.stubGlobal("fetch", (input: string) => {
+    const url = new URL(input, "http://x/"), query = url.searchParams.get("query") ?? "", load = query.startsWith("avg(avg_over_time(solar_load_power");
+    if (query.startsWith("union(") && query.includes('"loadPower")')) return found(latest);
+    if (!url.pathname.endsWith("query_range") || !load && !query.startsWith("avg(avg_over_time(solar_pv_power{")) return answer(query);
+    const [start, end, step] = ["start", "end", "step"].map(k => +url.searchParams.get(k)!) as [number, number, number], values: [number, string][] = [];
+    for (let at = start; at <= end; at += step) { const hour = (at + 3 * 3600 - 1) % 86400 / 3600; values.push([at, String(load ? 200 : hour >= 6 && hour < 18 ? 1000 : 0)]); }
+    return reply({ data: { result: [{ metric: {}, values }] } });
+  });
+  await show("#house");
+  await pass(.1);
+  const hero = () => host.querySelector("#hero")!.textContent!;
+  expect(hero()).toContain("Not expected to be full today: it should reach about 83%, going by the days before.");   // 3 h * (950 - 222) W
+  expect(hero()).not.toContain("Full in about");
+  latest = { ...latest, charge: 80 };
+  await pass(125);
+  expect(hero()).toMatch(/Likely full at about 16:\d\d, going by the days before\./);
+  latest = { ...latest, charge: 98 };
+  await pass(6);
+  expect(hero()).not.toMatch(/Likely full|Not expected/);
+  latest = { ...now };   // no battery size
+  await pass(125);
+  expect(hero()).not.toMatch(/Likely full|Not expected/);
+});
