@@ -8,7 +8,7 @@ import type { Clock } from "./time";
 import { DAY, HM, sun } from "./time";
 import type { Colour } from "./types";
 
-export type Signal = "charge" | "solarPower" | "loadPower" | "gridVolts" | "mainVolts" | "mainPower" | "heavyPower" | "hour" | "daylight";
+export type Signal = "charge" | "solarPower" | "loadPower" | "gridVolts" | "mainVolts" | "mainPower" | "heavyPower" | "hour" | "daylight" | "solarLeft" | "solarTomorrow";
 /** What is known at one moment. One that is missing is not known: a flow that needs it then does nothing. */
 export type Values = Partial<Record<Signal, number>>;
 export interface Check { id: string; ask: Signal; op: "above" | "below"; value: number; yes: Step; no: Step }
@@ -30,6 +30,8 @@ interface About { name: string; unit: string; icon: IconName; colour: Colour; ma
 export const SIGNALS: Record<Signal, About> = {
   charge: { name: "Battery", unit: "%", icon: "battery", colour: "battery", max: 100, step: 1 },
   solarPower: { name: "Solar", unit: " W", icon: "solar", colour: "solar", max: 5000, step: 50 },
+  solarLeft: { name: "Solar still expected today", unit: " kWh", icon: "solar", colour: "solar", max: 30, step: .5 },
+  solarTomorrow: { name: "Solar expected tomorrow", unit: " kWh", icon: "solar", colour: "solar", max: 30, step: .5 },
   loadPower: { name: "Load", unit: " W", icon: "house", colour: "house", max: 5000, step: 50 },
   gridVolts: { name: "Grid at the inverter", unit: " V", icon: "grid", colour: "grid", max: 260, step: 5 },
   mainVolts: { name: "Main grid", unit: " V", icon: "grid", colour: "grid", max: 260, step: 5, house: true },
@@ -42,7 +44,8 @@ export function say(signal: Signal, value: number | undefined): string {
   if (value == null) return "Not known";
   if (signal === "daylight") return value ? "Up" : "Down";
   if (signal === "hour") { const m = Math.round(value * 60); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; }
-  return `${Math.round(value).toLocaleString("en")}${SIGNALS[signal].unit}`;
+  const { unit } = SIGNALS[signal];
+  return `${unit === " kWh" ? +value.toFixed(1) : Math.round(value).toLocaleString("en")}${unit}`;
 }
 export function question({ ask, op, value }: Check): string {
   if (ask === "daylight") return "Is the sun up?";

@@ -4,6 +4,7 @@ The service behind the page's [settings](../web/README.md#changing-settings) and
 
 - `solar_settings.py` passes a change on to the inverter over MQTT, and answers once the inverter reports the new value.
 - `automations.py` runs the automations made on the page, day and night.
+- `predict.py` works out the solar still to come, for automations that ask for it.
 - `tokens.py` counts down the units on a prepaid grid meter, and warns before they run out.
 - `automations.json` is what it starts with while nothing has been saved yet. It is off.
 
@@ -20,10 +21,28 @@ Python 3.13, with nothing to install: `python3 -I solar_settings.py`. It listens
 | `AUTOMATIONS` | the file to keep the automations in, such as `/data/automations.json`. Put it where it survives a restart. `tokens.json` is kept next to it |
 | `TZ` | your time zone, for automations that ask for the hour |
 | `PLACE` | optional, `latitude,longitude`, for sunrise and sunset |
+| `HISTORY`, `SITE` | optional, both or neither: [solar still to come](#solar-still-to-come) |
 
 Run only one: each would run the automations.
 
 An automation changes one setting of an inverter at most 12 times in 24 hours, and tries at most every 5 minutes. After a try that fails it waits longer each time, up to an hour. Saving the automations ends that longer wait. The same alert comes at most every 30 minutes. If the disk is full, changes made on the page are refused, and the saved automations run on.
+
+## Solar still to come
+
+An automation can ask how much solar is still expected today and tomorrow. That is worked out from the last 14 days, as [on the page](../web/README.md#solar-still-to-come), and MQTT only says what is so now. So this one question needs the metrics store; nothing else here does.
+
+| | |
+|---|---|
+| `HISTORY` | the store's API as seen from the service, such as `http://history:8428/api/v1/`. Only `query_range` is asked for, every 5 minutes |
+| `SITE` | the page's own `config.json`, such as `/etc/solar/config.json`. It says which readings are whose, `timeZone`, `since` and `wrongClock`, so that both come to the same figure. Restart the service when it changes |
+
+It works for each system in `config.json` with an `inverter` number and a `victoria-metrics` source. Without the two settings, or with a mistake in them, which is then in the log, everything else runs as before, and an automation that asks this cannot be turned on. One that is on does nothing while:
+
+- there are fewer than three whole days of readings,
+- the last reading in the store is more than half an hour old, also because the store does not answer,
+- the inverter itself is silent.
+
+**It does not know the weather.** Tomorrow's figure is a usual day of the last two weeks, and a cloudy day that is coming hardly changes it. Nothing that asks this is on, or even there, until you make it.
 
 ## Prepaid units
 
@@ -52,4 +71,4 @@ Then add `control` to the page's [config.json](../web/README.md#changing-setting
 python3 -m unittest discover -s control/tests
 ```
 
-The rules of an automation are also in `web/src/core/flow.ts`, so that the page can show what one would do. Change them together.
+The rules of an automation are also in `web/src/core/flow.ts`, so that the page can show what one would do, and the solar still to come in `web/src/core/predict.ts`. Change them together. Both sides run the cases in `tests/solar_cases.json`.

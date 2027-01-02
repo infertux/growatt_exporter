@@ -228,3 +228,17 @@ it("says what solar to expect, and nothing of it when there are too few readings
   expect(text()).toContain("Most solar today");
   expect(text()).not.toMatch(/Solar today and tomorrow|expected tomorrow/);
 });
+
+it("asks about the solar still to come, and waits when it is not known", async () => {
+  const t = Date.now() / 1000, whole = Array.from({ length: 13 * 96 }, (_, i) => [t - i * 900, "1000"]).reverse();
+  const site = config({ control: { url: "settings", signIn: "/login?next=" } });
+  service.flows = [{ id: "a", name: "Dull", scope: 1, wait: 0, on: false, root: { id: "r", ask: "solarTomorrow", op: "below", value: 24.5, yes: { id: "y", do: "alert", text: "Dull" }, no: { id: "n", do: "nothing" } } }];
+  store = query => query.includes("solar_pv_power") && query.includes("[900s]") ? reply({ data: { result: [{ metric: {}, values: whole }] } }) : undefined;
+  await show("#house/automations", site); await pass(1);
+  expect(text()).toContain("Solar expected tomorrow below 24.5 kWh?");
+  expect(host.querySelector(".outcome")!.textContent).toBe("HouseSend an alert: Dull");
+  expect(host.querySelector(".told")!.textContent).toBe("24 kWh");
+  store = query => query.includes("solar_pv_power") && query.includes("[900s]") ? fails() : undefined;
+  await pass(300);
+  expect(host.querySelector(".outcome")!.textContent).toContain("a reading is missing");
+});

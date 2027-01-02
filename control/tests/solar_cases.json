@@ -1,0 +1,98 @@
+{
+  "about": "What web/src/core/predict.ts and control/predict.py both have to say. A day is [midnight, shape, times]; a shape is W for each hour. Points are 900 s apart, each at the end of its step, up to `last` (or `at`), without those in a hole (from, to]. offsets: [from, seconds ahead of UTC], for a machine without time zones.",
+  "shapes": {"flat": [0, 0, 0, 0, 0, 0, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 0, 0, 0, 0, 0, 0], "hill": [0, 0, 0, 0, 0, 0, 200, 400, 600, 800, 1000, 1000, 1000, 1000, 800, 600, 400, 200, 0, 0, 0, 0, 0, 0]},
+  "cases": [
+    {"name": "a usual day, at noon", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}},
+    {"name": "a dark morning lowers today and not tomorrow", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 0.5]], "expect": {"solarLeft": 4, "solarTomorrow": 12}},
+    {"name": "a bright morning does not go over the most there has been", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 2]], "expect": {"solarLeft": 6, "solarTomorrow": 12}},
+    {"name": "days that differ count as their average", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 2], [1783976400, "flat", 2], [1784062800, "flat", 2], [1784149200, "flat", 2], [1784235600, "flat", 2], [1784322000, "flat", 2], [1784408400, "flat", 2], [1784494800, "flat", 1]], "expect": {"solarLeft": 7, "solarTomorrow": 18}},
+    {"name": "the time of day matters", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784548800, "days": [[1783285200, "hill", 1], [1783371600, "hill", 1], [1783458000, "hill", 1], [1783544400, "hill", 1], [1783630800, "hill", 1], [1783717200, "hill", 1], [1783803600, "hill", 1], [1783890000, "hill", 1], [1783976400, "hill", 1], [1784062800, "hill", 1], [1784149200, "hill", 1], [1784235600, "hill", 1], [1784322000, "hill", 1], [1784408400, "hill", 1], [1784494800, "hill", 1]], "expect": {"solarLeft": 1.2, "solarTomorrow": 8}},
+    {"name": "part of a step", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538450, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 5.875, "solarTomorrow": 12}, "last": 1784538000},
+    {"name": "after sunset", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784566800, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 0, "solarTomorrow": 12}},
+    {"name": "just after midnight, tomorrow is the day after", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784494860, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 12, "solarTomorrow": 12}, "last": 1784494800},
+    {"name": "the last step before midnight", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784581140, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 0, "solarTomorrow": 12}},
+    {"name": "later readings do not count", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1], [1784581200, "flat", 9]], "expect": {"solarLeft": 6, "solarTomorrow": 12}, "last": 1784667600, "holes": [[1784538000, 1784545200]]},
+    {"name": "days before the last 14 do not count", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783112400, "flat", 9], [1783198800, "flat", 9], [1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}},
+    {"name": "days before the first full day do not count", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 9], [1783371600, "flat", 9], [1783458000, "flat", 9], [1783544400, "flat", 9], [1783630800, "flat", 9], [1783717200, "flat", 9], [1783803600, "flat", 9], [1783890000, "flat", 9], [1783976400, "flat", 9], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}, "since": "2026-07-15"},
+    {"name": "the first full day is too late", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": null, "since": "2026-07-18"},
+    {"name": "three whole days are enough", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}},
+    {"name": "two are not", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": null},
+    {"name": "a day with a hole is not whole", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": null, "holes": [[1784386800, 1784394000]]},
+    {"name": "a hole today is not taken for clouds", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}, "holes": [[1784520000, 1784530800]]},
+    {"name": "days with a wrong clock do not count", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 9], [1784235600, "flat", 9], [1784322000, "flat", 9], [1784408400, "flat", 9], [1784494800, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}, "wrongClock": [["2026-07-16", "2026-07-20"]]},
+    {"name": "no reading at all", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [], "expect": null},
+    {"name": "the last reading half an hour ago", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784539800, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": {"solarLeft": 5.5, "solarTomorrow": 12}, "last": 1784538000},
+    {"name": "the last reading longer ago", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784539801, "days": [[1783285200, "flat", 1], [1783371600, "flat", 1], [1783458000, "flat", 1], [1783544400, "flat", 1], [1783630800, "flat", 1], [1783717200, "flat", 1], [1783803600, "flat", 1], [1783890000, "flat", 1], [1783976400, "flat", 1], [1784062800, "flat", 1], [1784149200, "flat", 1], [1784235600, "flat", 1], [1784322000, "flat", 1], [1784408400, "flat", 1], [1784494800, "flat", 1]], "expect": null, "last": 1784538000},
+    {"name": "panels that never made anything", "zone": "Africa/Nairobi", "offsets": [[0, 10800]], "at": 1784538000, "days": [[1783285200, "flat", 0], [1783371600, "flat", 0], [1783458000, "flat", 0], [1783544400, "flat", 0], [1783630800, "flat", 0], [1783717200, "flat", 0], [1783803600, "flat", 0], [1783890000, "flat", 0], [1783976400, "flat", 0], [1784062800, "flat", 0], [1784149200, "flat", 0], [1784235600, "flat", 0], [1784322000, "flat", 0], [1784408400, "flat", 0], [1784494800, "flat", 0]], "expect": {"solarLeft": 0, "solarTomorrow": 0}},
+    {"name": "the day before the clock goes forward", "zone": "Europe/Berlin", "offsets": [[0, 3600], [1774746000, 7200], [1792890000, 3600]], "at": 1774695600, "days": [[1774134000, "flat", 1], [1774220400, "flat", 1], [1774306800, "flat", 1], [1774393200, "flat", 1], [1774479600, "flat", 1], [1774566000, "flat", 1], [1774652400, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}},
+    {"name": "the day after it went forward", "zone": "Europe/Berlin", "offsets": [[0, 3600], [1774746000, 7200], [1792890000, 3600]], "at": 1774864800, "days": [[1774134000, "flat", 1], [1774220400, "flat", 1], [1774306800, "flat", 1], [1774393200, "flat", 1], [1774479600, "flat", 1], [1774566000, "flat", 1], [1774652400, "flat", 1], [1774738800, "flat", 1], [1774821600, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}},
+    {"name": "the day after it went back", "zone": "Europe/Berlin", "offsets": [[0, 3600], [1774746000, 7200], [1792890000, 3600]], "at": 1793012400, "days": [[1792274400, "flat", 1], [1792360800, "flat", 1], [1792447200, "flat", 1], [1792533600, "flat", 1], [1792620000, "flat", 1], [1792706400, "flat", 1], [1792792800, "flat", 1], [1792879200, "flat", 1], [1792969200, "flat", 1]], "expect": {"solarLeft": 6, "solarTomorrow": 12}}
+  ],
+  "reads": {
+    "at": 1784538100,
+    "site": {
+      "timeZone": "Africa/Nairobi",
+      "systems": [
+        {
+          "id": "one",
+          "name": "One",
+          "driver": "growatt-spf",
+          "source": {
+            "type": "victoria-metrics"
+          },
+          "inverter": 1,
+          "since": "2026-07-01"
+        },
+        {
+          "id": "two",
+          "name": "Two",
+          "driver": "srne",
+          "source": {
+            "type": "victoria-metrics"
+          },
+          "inverter": 2,
+          "since": "2026-07-15"
+        },
+        {
+          "id": "three",
+          "name": "Three",
+          "driver": "srne",
+          "source": {
+            "type": "victoria-metrics",
+            "match": {
+              "site": "a \"b\"",
+              "job": ""
+            }
+          },
+          "inverter": 3,
+          "since": "2026-07-01",
+          "names": {
+            "metrics": "pv_",
+            "topic": "my_house"
+          }
+        }
+      ]
+    },
+    "asked": {
+      "1": {
+        "query": "avg(avg_over_time(solar_pv_power{topic=~\"solar_assistant_(inverter_1|battery_1|total|weather)\"}[900s])) unless (sum(changes(solar_load_power{topic=~\"solar_assistant_(inverter_1|battery_1|total|weather)\"}[3600s])) == 0 and sum(max_over_time(solar_load_power{topic=~\"solar_assistant_(inverter_1|battery_1|total|weather)\"}[3600s])) > 0)",
+        "start": 1783286100,
+        "end": 1784538000,
+        "step": 900
+      },
+      "2": {
+        "query": "avg(avg_over_time(solar_pv_power{topic=~\"solar_assistant_(inverter_2|battery_2|total_2|weather)\"}[900s])) unless (sum(changes(solar_load_power{topic=~\"solar_assistant_(inverter_2|battery_2|total_2|weather)\"}[3600s])) == 0 and sum(max_over_time(solar_load_power{topic=~\"solar_assistant_(inverter_2|battery_2|total_2|weather)\"}[3600s])) > 0)",
+        "start": 1784063700,
+        "end": 1784538000,
+        "step": 900
+      },
+      "3": {
+        "query": "avg(avg_over_time(pv_pv_power{topic=~\"my_house_(inverter_3|battery_3|total_3|weather)\",site=\"a \\\"b\\\"\",job=\"\"}[900s])) unless (sum(changes(pv_load_power{topic=~\"my_house_(inverter_3|battery_3|total_3|weather)\",site=\"a \\\"b\\\"\",job=\"\"}[3600s])) == 0 and sum(max_over_time(pv_load_power{topic=~\"my_house_(inverter_3|battery_3|total_3|weather)\",site=\"a \\\"b\\\"\",job=\"\"}[3600s])) > 0)",
+        "start": 1783286100,
+        "end": 1784538000,
+        "step": 900
+      }
+    }
+  },
+  "walks": {"root": {"id": "daylightabove1", "ask": "daylight", "op": "above", "value": 1, "yes": {"id": "solarLeftabove2.5", "ask": "solarLeft", "op": "above", "value": 2.5, "yes": {"id": "sun", "do": "nothing"}, "no": {"id": "dull", "do": "nothing"}}, "no": {"id": "solarTomorrowbelow5", "ask": "solarTomorrow", "op": "below", "value": 5, "yes": {"id": "poor", "do": "nothing"}, "no": {"id": "good", "do": "nothing"}}}, "ends": [[{"daylight": 1, "solarLeft": 2.5}, "sun"], [{"daylight": 1, "solarLeft": 2.4}, "dull"], [{"daylight": 1, "solarTomorrow": 9}, null], [{"daylight": 0, "solarTomorrow": 4.9}, "poor"], [{"daylight": 0, "solarTomorrow": 5}, "good"], [{"daylight": 0, "solarTomorrow": 0}, "poor"], [{"daylight": 0, "solarLeft": 0}, null]]}
+}

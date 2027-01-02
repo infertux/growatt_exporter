@@ -34,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves it out
 import automations  # noqa: E402
+import predict  # noqa: E402
 import tokens  # noqa: E402
 
 NAMES = ("output_source_priority", "charger_source_priority", "shutdown_battery_capacity",
@@ -313,7 +314,7 @@ class Settings:
             flows, known = automations.clean(asked.get("flows")), self.house.known()
             if any(flow["on"] and not automations.inverters(flow, known) for flow in flows):
                 raise Failed(503, "An inverter is not known at the moment, so what it takes cannot be checked. Try again in a minute.")
-            automations.check_together(flows, known, self.house.allowed)
+            automations.check_together(flows, known, self.house.allowed, self.house.readings.solar or ())
             self.store.replace(asked.get("version"), flows)
         except automations.Wrong as exc:
             raise Failed(409, str(exc)) from exc
@@ -410,7 +411,7 @@ def main(env=os.environ):
     # As process 1 it would otherwise ignore this, and run on for 30 seconds beside the next one.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     place = tuple(float(x) for x in env["PLACE"].split(",")) if env.get("PLACE") else None
-    house = House(readings=automations.Readings(place=place))
+    house = House(readings=automations.Readings(place=place, solar=predict.start(env)))
     broker = Broker(house, env["MQTT_ADDRESS"], 1883, env["MQTT_USERNAME"], env["MQTT_PASSWORD"])
     store = automations.Store(env["AUTOMATIONS"], json.loads(Path(__file__).with_name("automations.json").read_text(encoding="utf-8")))
     units = tokens.Tokens(str(Path(env["AUTOMATIONS"]).with_name("tokens.json")), house.readings, broker.tell)
