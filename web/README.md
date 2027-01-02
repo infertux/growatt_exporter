@@ -133,6 +133,12 @@ It is an estimate, and it does not know the weather, except where Solar Assistan
 - **The grid** is taken to stay as it is now, on or out. On it, the house uses nothing from the battery and all the solar goes into it, until the charge is back at "Back to battery at". Grid charging counts only if it is going on now, at the same power, and until then too.
 - **Sun turned away**: in quarter hours when the battery was full, the solar is taken from the days when it was not. So this can count on more sun than "Solar still to come today". If it was full at that time on all of the days, the solar is as low as it was used, and the answer is too cautious.
 
+### Savings, and totals as a file
+
+With a `tariff`, Now and Totals say what the power that did not come from the grid would have cost. There is one price, so past days and months are at today's price too. Totals leaves out days it does not know both the power used and the grid power of.
+
+Download CSV on Totals gives the days or months in its table, oldest first: dates as `2027-01-02` or `2027-01`, numbers without separators, units in the headings, and an empty cell where there are no usable readings.
+
 ### The main grid
 
 An inverter only sees the grid power that goes through it. With a meter on the house's supply, `mains` adds a Main grid section to All: the power now, the last day, and kWh by day and month with their cost. All is there when the site has several inverters.
