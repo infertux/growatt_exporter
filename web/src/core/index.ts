@@ -5,6 +5,7 @@ export * from "./format";
 export { downloadCsv, type Field } from "./csv";
 export { learnFrom, predict, type Ahead } from "./predict";
 export { fullToday, withRoom, type FullToday } from "./fill";
+export { hindsight, lookBack, type Hindsight } from "./hindsight";
 export { IDLE, type Next } from "./state";
 export { describeHouse } from "./house";
 export type { Site, System } from "./config";

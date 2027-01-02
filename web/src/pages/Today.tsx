@@ -4,6 +4,7 @@ import { BarChart } from "../components/BarChart";
 import { Legend } from "../components/Legend";
 import { LineChart } from "../components/LineChart";
 import { Chip, Panel, Part, tint } from "../components/ui";
+import { SolarCheck } from "./SolarCheck";
 import { barsOf, energyLegend, harvest, solarAhead } from "./power";
 
 type Total = Energy | "free";
@@ -76,6 +77,7 @@ export function Today() {
         height={200} format={W} axis={kW} zero area="Solar" legend="ahead" />
       <p className="note">Expected from what the panels made on the last {got.ahead.days} whole days, not from the weather.</p>
     </Panel>}
+    <SolarCheck />
     <section className="panel clip"><dl className="today">{got && <>
       {site.tariff && knowsFree(driver) && <Cell name="Saved today" value={<><small>{site.tariff.symbol}</small> {money(saved(got.today, site), site)}</>}>{site.tariff.symbol} {money(saved(got.month, site), site)} this month</Cell>}
       <Highest name="Highest load today" peak={got.load} />{driver.metrics.solarPower && <Highest name="Most solar today" peak={got.sun} />}

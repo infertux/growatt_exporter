@@ -222,11 +222,22 @@ it("says what solar to expect, and nothing of it when there are too few readings
   expect(text()).toContain("Solar today and tomorrow");
   expect(text()).toMatch(/Solar still to come today\d/);
   expect(text()).toMatch(/Solar expected tomorrow\d/);
+  expect(text()).toMatch(/Solar expected and made, kWh.*\d\.\d kWh off on average, over 14 whole days/);
   act(() => root.unmount());
   start();
   await show("#house");
   expect(text()).toContain("Most solar today");
-  expect(text()).not.toMatch(/Solar today and tomorrow|expected tomorrow/);
+  expect(text()).not.toMatch(/Solar today and tomorrow|expected tomorrow|expected and made/);
+});
+
+it("reads the days before only once a day", async () => {
+  let reads = 0;
+  store = query => { if (query.startsWith("avg(avg_over_time(") && query.includes("pv_power") && query.includes("[900s]")) reads++; return undefined; };
+  await show("#house", { ...config(), systems: config().systems.map(s => ({ ...s, since: "2026-11-01" })) });
+  const first = reads;
+  expect(first).toBe(2);   // the prediction, and how good it was
+  await pass(600);
+  expect(reads).toBe(first + 5);   // the prediction only
 });
 
 it("says whether the battery gets full today, and not also when it would at the rate of now", async () => {
