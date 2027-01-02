@@ -9,6 +9,7 @@
 It also runs the automations made on the page: automations.py. GET /settings has them, with what
 they did. An alert goes to the topic sun/alert, for Home Assistant or anything else to send on.
 And it counts down the prepaid units on the grid meter: tokens.py.
+And it sends an alert when an inverter stops reporting: silence.py.
 
 It asks over MQTT, as Home Assistant does, and answers only once the inverter itself reports
 the new value. What can be changed, and to what, is decided by reader/inverter_bridge.py
@@ -34,6 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves it out
 import automations  # noqa: E402
+import silence  # noqa: E402
 import tokens  # noqa: E402
 
 NAMES = ("output_source_priority", "charger_source_priority", "shutdown_battery_capacity",
@@ -414,12 +416,14 @@ def main(env=os.environ):
     broker = Broker(house, env["MQTT_ADDRESS"], 1883, env["MQTT_USERNAME"], env["MQTT_PASSWORD"])
     store = automations.Store(env["AUTOMATIONS"], json.loads(Path(__file__).with_name("automations.json").read_text(encoding="utf-8")))
     units = tokens.Tokens(str(Path(env["AUTOMATIONS"]).with_name("tokens.json")), house.readings, broker.tell)
+    watch = silence.Silence(str(Path(env["AUTOMATIONS"]).with_name("silence.json")), house.readings, lambda: house.connected, broker.tell)
     settings = Settings(house, broker, env["ORIGIN"], store=store, tokens=units)
     engine = automations.Engine(store, house.readings, house.known, house.current,
                                 lambda inverter, setting, value, who: settings.change(who, {"inverter": inverter, "setting": setting, "value": value}), broker.tell)
     threading.Thread(target=broker.run, daemon=True).start()
     threading.Thread(target=engine.run, daemon=True).start()
     threading.Thread(target=units.run, daemon=True).start()
+    threading.Thread(target=watch.run, daemon=True).start()
     server = ThreadingHTTPServer(("", 8080), settings.handler())
     server.daemon_threads = True
     server.serve_forever()
