@@ -1,4 +1,4 @@
-import { DAY, expected, learnFrom, now, predict, reports, type Ahead, type Clock, type Colour, type Energy, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
+import { DAY, expected, hindsight, learnFrom, lookBack, now, predict, reports, type Ahead, type Clock, type Colour, type Energy, type Hindsight, type InverterDriver, type Point, type Reading, type Source, type Span, type System } from "../core";
 import type { Series } from "../components/LineChart";
 import type { LegendEntry } from "../components/Legend";
 
@@ -33,19 +33,24 @@ export async function harvest({ driver, source, demo }: System): Promise<number>
   const [made, said] = await Promise.all([source.average("solarPower", 14 * DAY), source.average("forecastPower", 14 * DAY)]);
   return made && said && made > 0 ? Math.min(1.2, +(made / said).toFixed(3)) : 0;
 }
-const wrong = ({ wrongClock }: System) => (day: number) => wrongClock.some(([a, b]) => day >= a && day < b);
+const wrongDay = (wrongClock: System["wrongClock"]) => (day: number) => wrongClock.some(([a, b]) => day >= a && day < b);
 /** What the panels should still make today and tomorrow, with what they have made today. null: there are no panels, or too few days to go by. */
-export async function solarAhead(system: System, clock: Clock, t: number): Promise<Ahead & { made: Point[] } | null> {
-  const { driver, source, since } = system, span = driver.metrics.solarPower ? learnFrom(t, clock, since) : null;
+export async function solarAhead({ driver, source, since, wrongClock }: System, clock: Clock, t: number): Promise<Ahead & { made: Point[] } | null> {
+  const span = driver.metrics.solarPower ? learnFrom(t, clock, since) : null;
   if (!span) return null;
   const made = await source.series("solarPower", span), today = clock.midnight(t);
-  const ahead = predict(made, t, clock, wrong(system));
+  const ahead = predict(made, t, clock, wrongDay(wrongClock));
   return ahead && { ...ahead, made: made.filter(([at]) => at > today) };
 }
 /** The same for an automation, at any moment up to the end of `made`. */
-export function solarValues(system: System, clock: Clock, made: Point[], t: number): { solarLeft?: number; solarTomorrow?: number } {
-  const ahead = expected(made, t, clock, system.since, wrong(system));
+export function solarValues({ since, wrongClock }: System, clock: Clock, made: Point[], t: number): { solarLeft?: number; solarTomorrow?: number } {
+  const ahead = expected(made, t, clock, since, wrongDay(wrongClock));
   return ahead ? { solarLeft: ahead.left, solarTomorrow: ahead.tomorrow } : {};
+}
+/** How that has done on the last days. One read for all of them. null: there are no panels, or too few days to judge by. */
+export async function solarBefore({ driver, source, since, wrongClock }: System, clock: Clock, t: number): Promise<Hindsight | null> {
+  const span = driver.metrics.solarPower ? lookBack(t, clock, since) : null;
+  return span && hindsight(await source.series("solarPower", span), t, clock, since, wrongDay(wrongClock));
 }
 /** The last 24 hours, up to the last whole step. */
 export function lastDay(step = 300): Span { const t1 = Math.floor(now() / step) * step; return { t0: t1 - DAY, t1, step }; }

@@ -131,6 +131,8 @@ It does not know the weather, so a sudden change in it is a surprise. It expects
 
 The service that runs the automations has the same in [predict.py](../control/predict.py): change them together. `control/tests/solar_cases.json` holds both to the same figures.
 
+"Solar expected and made" shows whether to trust it: for up to 14 whole days, what the page expected the evening before beside what the panels made, and how far off that was on average. Nothing is kept for it. `src/core/hindsight.ts` makes the same prediction again for each day, from only the readings there were by that evening. It leaves out the days that the prediction leaves out, and is not there until three days can be judged, which takes a week of readings.
+
 ### Savings, and totals as a file
 
 With a `tariff`, Now and Totals say what the power that did not come from the grid would have cost. There is one price, so past days and months are at today's price too. Totals leaves out days it does not know both the power used and the grid power of.
